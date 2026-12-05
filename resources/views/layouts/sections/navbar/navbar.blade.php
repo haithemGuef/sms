@@ -57,6 +57,62 @@
                     </div>
                 </div>
             </li>
+            @php $notices = \App\School\Inbox::for($account); @endphp
+            <li class="nav-item dropdown-notifications navbar-dropdown dropdown me-2 me-xl-1">
+                <a class="nav-link dropdown-toggle hide-arrow" href="javascript:void(0);" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+                    <i class="bx bx-bell bx-sm"></i>
+                    @if (count($notices))
+                        <span class="badge bg-danger rounded-pill badge-notifications">{{ count($notices) }}</span>
+                    @endif
+                </a>
+                <ul class="dropdown-menu dropdown-menu-end py-0">
+                    <li class="dropdown-menu-header border-bottom">
+                        <div class="dropdown-header d-flex align-items-center py-3">
+                            <h5 class="text-body mb-0 me-auto">{{ __('Notifications') }}</h5>
+                            @if (count($notices))
+                                <form method="post" action="{{ route('notifications.read-all') }}">
+                                    @csrf
+                                    <button class="btn btn-sm btn-label-primary" type="submit">{{ __('Read all') }}</button>
+                                </form>
+                            @else
+                                <span class="badge rounded-pill bg-label-primary">0</span>
+                            @endif
+                        </div>
+                    </li>
+                    <li class="dropdown-notifications-list scrollable-container">
+                        <ul class="list-group list-group-flush">
+                            @forelse ($notices as $notice)
+                                <li class="list-group-item list-group-item-action dropdown-notifications-item">
+                                    <div class="d-flex">
+                                        <div class="flex-shrink-0 me-3">
+                                            <div class="avatar">
+                                                <span class="avatar-initial rounded-circle bg-label-{{ $notice['tone'] }}">
+                                                    <i class="bx {{ $notice['icon'] }}"></i>
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div class="flex-grow-1">
+                                            <h6 class="mb-1">{{ $notice['translate'] ? __($notice['title']) : $notice['title'] }}</h6>
+                                            @if ($notice['body'] !== '')
+                                                <p class="mb-1">{{ $notice['body'] }}</p>
+                                            @endif
+                                            <small class="text-muted">{{ $notice['when'] }}</small>
+                                        </div>
+                                        <form method="post" action="{{ route('notifications.read') }}" class="ms-2">
+                                            @csrf
+                                            <input type="hidden" name="kind" value="{{ $notice['kind'] }}">
+                                            <input type="hidden" name="id" value="{{ $notice['id'] }}">
+                                            <button class="btn btn-sm btn-text-primary" type="submit">{{ __('Read') }}</button>
+                                        </form>
+                                    </div>
+                                </li>
+                            @empty
+                                <li class="list-group-item text-muted">{{ __('No notifications') }}</li>
+                            @endforelse
+                        </ul>
+                    </li>
+                </ul>
+            </li>
             <li class="nav-item me-2 me-xl-0">
                 <x-language-switch />
             </li>

@@ -263,6 +263,26 @@ class FinanceController extends Controller
         return back()->with('status', $published ? 'Announcement published.' : 'Announcement draft saved.');
     }
 
+    public function publishAnnouncement(Request $request)
+    {
+        $data = $request->validate([
+            'announcement_id' => ['required', 'exists:announcement,announcement_id'],
+        ]);
+
+        $announcement = Announcement::query()->findOrFail($data['announcement_id']);
+        if ($announcement->published) {
+            return back()->with('status', 'Announcement is already published.');
+        }
+
+        $announcement->update([
+            'published' => 1,
+            'publisher_account_id' => Auditor::account()->account_id,
+            'published_at' => now(),
+        ]);
+
+        return back()->with('status', 'Announcement published.');
+    }
+
     private function payrollNote(string $message): string
     {
         if (config('sms.official_payroll')) {

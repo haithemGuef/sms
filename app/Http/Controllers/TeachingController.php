@@ -64,7 +64,11 @@ class TeachingController extends Controller
             'lesson_id' => ['required', 'exists:scheduled_lesson,lesson_id'],
         ]);
 
-        ScheduledLesson::query()->findOrFail($data['lesson_id'])->update(['published' => 1]);
+        $lesson = ScheduledLesson::query()->findOrFail($data['lesson_id']);
+        if ($lesson->published) {
+            throw ValidationException::withMessages(['form' => 'This lesson is already published.']);
+        }
+        $lesson->update(['published' => 1]);
 
         return back()->with('status', 'Lesson published.');
     }

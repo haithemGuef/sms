@@ -18,7 +18,7 @@
         window.jQuery(table).DataTable({
             responsive: true,
             order: [],
-            columnDefs: hasActions ? [{ targets: -1, orderable: false, searchable: false }] : [],
+            columnDefs: hasActions ? [{ targets: -1, orderable: false, searchable: false, responsivePriority: 1 }] : [],
             language: {
                 search: '',
                 searchPlaceholder: @json(__('Search')),
@@ -34,6 +34,59 @@
         });
     });
 
+    function placeRowMenu(toggle) {
+        const dropdown = window.bootstrap?.Dropdown?.getInstance(toggle);
+        const menu = dropdown?._menu;
+        if (!menu) {
+            return;
+        }
+        if (dropdown._popper) {
+            dropdown._popper.destroy();
+            dropdown._popper = null;
+        }
+        menu.style.position = 'fixed';
+        menu.style.transform = 'none';
+        menu.style.margin = '0';
+        menu.style.right = 'auto';
+        menu.style.bottom = 'auto';
+        const rect = toggle.getBoundingClientRect();
+        const width = menu.offsetWidth;
+        const height = menu.offsetHeight;
+        const rtl = document.documentElement.getAttribute('dir') === 'rtl';
+        let top = rect.bottom + 2;
+        if (top + height > window.innerHeight - 8 && rect.top > height) {
+            top = Math.max(8, rect.top - height - 2);
+        }
+        let left = rtl ? rect.left : rect.right - width;
+        left = Math.min(Math.max(8, left), window.innerWidth - width - 8);
+        menu.style.top = top + 'px';
+        menu.style.left = left + 'px';
+        menu.style.zIndex = '1080';
+    }
+
+    document.addEventListener('shown.bs.dropdown', (event) => {
+        const toggle = event.target;
+        if (!(toggle instanceof HTMLElement) || !toggle.closest('.sms-datatable')) {
+            return;
+        }
+        placeRowMenu(toggle);
+        requestAnimationFrame(() => placeRowMenu(toggle));
+    });
+
+    document.addEventListener('hidden.bs.dropdown', (event) => {
+        const toggle = event.target;
+        if (!(toggle instanceof HTMLElement) || !toggle.closest('.sms-datatable')) {
+            return;
+        }
+        const menu = window.bootstrap?.Dropdown?.getInstance(toggle)?._menu;
+        if (!menu) {
+            return;
+        }
+        ['position', 'transform', 'margin', 'right', 'bottom', 'top', 'left', 'zIndex'].forEach((name) => {
+            menu.style[name] = '';
+        });
+    });
+
     function openSchoolModal(id, fill) {
         const modal = document.getElementById(id);
         const form = modal?.querySelector('form');
@@ -41,6 +94,32 @@
             return;
         }
         form.reset();
+        form.querySelectorAll('select[data-choices]').forEach((select) => {
+            if (!select.dataset.choiceSnapshot) {
+                select.dataset.choiceSnapshot = select.innerHTML;
+            }
+            const key = select.dataset.choices;
+            if (!fill || !Object.prototype.hasOwnProperty.call(fill, key)) {
+                select.innerHTML = select.dataset.choiceSnapshot;
+                return;
+            }
+            const choices = fill[key];
+            const entries = choices && !Array.isArray(choices) ? Object.entries(choices) : [];
+            const blank = select.querySelector('option[value=""]');
+            select.replaceChildren();
+            if (!select.required) {
+                const empty = document.createElement('option');
+                empty.value = '';
+                empty.textContent = blank ? blank.textContent : '';
+                select.appendChild(empty);
+            }
+            entries.forEach(([value, label]) => {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = label == null ? '' : String(label);
+                select.appendChild(option);
+            });
+        });
         form.querySelectorAll('[data-fill-text]').forEach((node) => {
             const value = (fill || {})[node.dataset.fillText];
             const row = node.closest('[data-summary-row]');

@@ -3,6 +3,7 @@
 namespace App\School;
 
 use App\Models\Account;
+use App\Models\Role;
 
 class Navigation
 {
@@ -25,7 +26,7 @@ class Navigation
                 'home' => 'principal.home',
                 'links' => [
                     self::link('Approvals', 'principal.approvals', 'bx-check-shield'),
-                    self::link('Announcements', 'principal.announcements', 'bx-megaphone'),
+                    self::link('Announcements', 'principal.announcements', 'bxs-megaphone'),
                     self::link('Reports', 'reports', 'bx-bar-chart-alt-2'),
                 ],
             ],
@@ -35,13 +36,17 @@ class Navigation
                 'home' => 'admin.home',
                 'links' => [
                     self::link('Students', 'admin.students', 'bx-group'),
-                    self::link('Staff', 'admin.staff', 'bx-id-card'),
-                    self::link('Structure', 'admin.structure', 'bx-sitemap'),
+                    self::link('Structure', 'admin.structure', 'bx-sitemap', 'admin.structure*', [
+                        ['label' => 'Academic years', 'route' => 'admin.structure.years', 'query' => []],
+                        ['label' => 'Classes', 'route' => 'admin.structure.classes', 'query' => []],
+                        ['label' => 'Subjects', 'route' => 'admin.structure.subjects', 'query' => []],
+                        ['label' => 'Teaching assignments', 'route' => 'admin.structure.assignments', 'query' => []],
+                    ]),
                     self::link('Enrollment', 'admin.enrollment', 'bx-transfer'),
                     self::link('Timetable', 'admin.timetable', 'bx-calendar'),
                     self::link('School entry', 'admin.entry', 'bx-log-in'),
                     self::link('Results', 'admin.results', 'bx-award'),
-                    self::link('Announcements', 'admin.announcements', 'bx-megaphone'),
+                    self::link('Announcements', 'admin.announcements', 'bxs-megaphone'),
                     self::link('Reports', 'reports', 'bx-bar-chart-alt-2'),
                 ],
             ],
@@ -99,6 +104,14 @@ class Navigation
             ],
         ];
 
+        if ($account->roles->contains(fn ($role) => $role->role_name === 'Super Administrator')) {
+            foreach ($catalog['Super Administrator']['links'] as $index => $link) {
+                if ($link['route'] === 'super.accounts') {
+                    $catalog['Super Administrator']['links'][$index]['children'] = self::accountRoles();
+                }
+            }
+        }
+
         return $account->roles
             ->map(fn ($role) => $catalog[$role->role_name] ?? null)
             ->filter()
@@ -106,13 +119,29 @@ class Navigation
             ->all();
     }
 
-    private static function link(string $label, string $route, string $icon, ?string $active = null): array
+    private static function accountRoles(): array
+    {
+        $roles = Role::query()->orderBy('role_name')->get()->map(fn (Role $role) => [
+            'label' => $role->role_name,
+            'route' => 'super.accounts',
+            'query' => ['role' => $role->role_id],
+        ])->all();
+
+        return array_merge([[
+            'label' => 'All',
+            'route' => 'super.accounts',
+            'query' => [],
+        ]], $roles);
+    }
+
+    private static function link(string $label, string $route, string $icon, ?string $active = null, array $children = []): array
     {
         return [
             'label' => $label,
             'route' => $route,
             'icon' => $icon,
             'active' => $active ?? $route,
+            'children' => $children,
         ];
     }
 }

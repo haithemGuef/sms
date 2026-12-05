@@ -36,12 +36,34 @@
             </a>
         </li>
         @foreach ($links as $link)
-            <li class="menu-item {{ request()->routeIs($link['active']) ? 'active' : '' }}">
-                <a href="{{ route($link['route']) }}" class="menu-link">
-                    <i class="menu-icon tf-icons bx {{ $link['icon'] }}"></i>
-                    <div>{{ __($link['label']) }}</div>
-                </a>
-            </li>
+            @if (! empty($link['children']))
+                <li class="menu-item {{ request()->routeIs($link['active']) ? 'active open' : '' }}">
+                    <a href="javascript:void(0);" class="menu-link menu-toggle">
+                        <i class="menu-icon tf-icons bx {{ $link['icon'] }}"></i>
+                        <div>{{ __($link['label']) }}</div>
+                    </a>
+                    <ul class="menu-sub">
+                        @foreach ($link['children'] as $child)
+                            @php
+                                $childRole = (string) ($child['query']['role'] ?? '');
+                                $childActive = request()->routeIs($child['route']) && (string) request('role') === $childRole;
+                            @endphp
+                            <li class="menu-item {{ $childActive ? 'active' : '' }}">
+                                <a href="{{ route($child['route'], $child['query'] ?? []) }}" class="menu-link">
+                                    <div>{{ __($child['label']) }}</div>
+                                </a>
+                            </li>
+                        @endforeach
+                    </ul>
+                </li>
+            @else
+                <li class="menu-item {{ request()->routeIs($link['active']) ? 'active' : '' }}">
+                    <a href="{{ route($link['route']) }}" class="menu-link">
+                        <i class="menu-icon tf-icons bx {{ $link['icon'] }}"></i>
+                        <div>{{ __($link['label']) }}</div>
+                    </a>
+                </li>
+            @endif
         @endforeach
     </ul>
 </aside>

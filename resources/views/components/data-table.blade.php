@@ -28,7 +28,22 @@
                     @php
                         $cells = is_array($row) && array_key_exists('cells', $row) ? $row['cells'] : $row;
                         $bind = is_array($row) && isset($row['bind']) ? $row['bind'] : [];
-                        $rowForms = collect($forms)->filter(fn ($form) => isset($bind[$form['bind']]) && $bind[$form['bind']] !== '');
+                        $rowForms = collect($forms)->filter(function ($form) use ($bind) {
+                            if (! isset($bind[$form['bind']]) || $bind[$form['bind']] === '') {
+                                return false;
+                            }
+                            foreach ($form['fields'] as $field) {
+                                if (empty($field['choices'])) {
+                                    continue;
+                                }
+                                $choices = $bind[$field['choices']] ?? [];
+                                if (count(is_array($choices) ? $choices : []) === 0) {
+                                    return false;
+                                }
+                            }
+
+                            return true;
+                        });
                     @endphp
                     <tr>
                         @foreach ($cells as $cell)
@@ -48,7 +63,7 @@
                         @if (count($forms))
                             <td class="text-end text-nowrap">
                                 <div class="dropdown">
-                                    <button class="btn p-0 dropdown-toggle hide-arrow" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
+                                    <button class="btn p-0 dropdown-toggle hide-arrow" type="button" data-bs-toggle="dropdown" data-bs-popper-config='@json(['strategy' => 'fixed'])' aria-expanded="false">
                                         <i class="bx bx-dots-vertical-rounded"></i>
                                     </button>
                                     <div class="dropdown-menu dropdown-menu-end">

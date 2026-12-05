@@ -168,6 +168,15 @@ html[dir="rtl"] body {
   border-right: 0 !important;
 }
 
+.card-datatable.table-responsive,
+.card-datatable .dataTables_wrapper {
+  overflow: visible;
+}
+
 .card-datatable .dropdown-menu {
   z-index: 1080;
+}
+
+.table.sms-datatable tr > td .dropdown {
+  position: relative !important;
 }

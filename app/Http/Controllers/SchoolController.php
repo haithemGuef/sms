@@ -23,14 +23,21 @@ use App\Models\Notification;
 use App\Models\PayrollRecord;
 use App\Models\Person;
 use App\Models\Quiz;
+use App\Models\Role;
 use App\Models\ScheduledLesson;
 use App\Models\SchoolClass;
 use App\Models\SchoolEntryEvent;
 use App\Models\SchoolStaff;
 use App\Models\StudentPayment;
 use App\Models\StudentSubmission;
+use App\Models\Subject;
 use App\Models\TeachingAssignment;
 use App\Models\UserProfile;
+use App\School\Inbox;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class SchoolController extends Controller
@@ -46,7 +53,7 @@ class SchoolController extends Controller
                 ['label' => 'Students', 'value' => Student::query()->where('student_status', 'active')->count(), 'icon' => 'bx-group', 'tone' => 'primary'],
                 ['label' => 'Staff', 'value' => SchoolStaff::query()->count(), 'icon' => 'bx-id-card', 'tone' => 'secondary'],
                 ['label' => 'Classes', 'value' => SchoolClass::query()->when($yearId, fn ($query) => $query->where('academic_year_id', $yearId))->count(), 'icon' => 'bx-buildings', 'tone' => 'info'],
-                ['label' => 'Announcements', 'value' => Announcement::query()->where('published', 1)->count(), 'icon' => 'bx-megaphone', 'tone' => 'warning'],
+                ['label' => 'Announcements', 'value' => Announcement::query()->where('published', 1)->count(), 'icon' => 'bxs-megaphone', 'tone' => 'warning'],
             ],
         ]);
     }
@@ -62,23 +69,48 @@ class SchoolController extends Controller
 
     public function accounts(): View
     {
+        $role = request()->filled('role') ? Role::query()->find(request('role')) : null;
+        abort_if(request()->filled('role') && $role === null, 404);
+        $catalog = Role::query()->orderBy('role_name')->get();
+
         $query = Person::query()->with(['account.roles'])->orderBy('preferred_name');
+        if ($role) {
+            $query->whereHas('account.roles', fn ($roles) => $roles->where('role.role_id', $role->role_id));
+        }
         if ($search = request('q')) {
             $query->where(function ($inner) use ($search) {
                 $inner->where('preferred_name', 'like', '%'.$search.'%')
                     ->orWhereHas('account', fn ($account) => $account->where('login_name', 'like', '%'.$search.'%'));
             });
         }
-        $rows = $query->get()->map(fn (Person $person) => $this->line([
-            $person->preferred_name,
-            $person->account->account_status ?? 'No account',
-            $person->account?->roles->pluck('role_name')->join(', ') ?: '—',
-        ], [
-            'account_id' => $person->account?->account_id,
-            'account_status' => $person->account?->account_status,
-        ]));
+        $rows = $query->get()->map(function (Person $person) use ($catalog) {
+            $assigned = ($person->account?->roles ?? collect())->unique('role_id')->sortBy('role_name')->values();
+            $assignedIds = array_flip($assigned->pluck('role_id')->all());
 
-        return $this->table('Super Administrator', 'Accounts and permissions', 'Manage account status and role assignments.', ['Name', 'Account status', 'Roles'], $rows);
+            return $this->line([
+                $person->preferred_name,
+                $person->account->account_status ?? 'No account',
+                $assigned->pluck('role_name')->join(', ') ?: '—',
+            ], [
+                'account_id' => $person->account?->account_id,
+                'account_status' => $person->account?->account_status,
+                'assignable_roles' => $catalog
+                    ->reject(fn (Role $item) => isset($assignedIds[$item->role_id]))
+                    ->mapWithKeys(fn (Role $item) => [$item->role_id => __($item->role_name)])
+                    ->all(),
+                'removable_roles' => $assigned
+                    ->mapWithKeys(fn (Role $item) => [$item->role_id => __($item->role_name)])
+                    ->all(),
+            ]);
+        });
+
+        return $this->table(
+            'Super Administrator',
+            'Accounts and permissions',
+            $role ? $role->role_name : 'Manage account status and role assignments.',
+            ['Name', 'Account status', 'Roles'],
+            $rows
+        );
     }
 
     public function principal(): View
@@ -94,29 +126,44 @@ class SchoolController extends Controller
     {
         $corrections = FinancialCorrectionRequest::query()->orderBy('requested_at')->get()->map(fn ($row) => $this->line([
             'Transaction correction', 'Financial Staff', $row->reason, ucfirst($row->approval_state),
-        ], ['request_id' => $row->request_id]));
+        ], [
+            'request_id' => $row->request_id,
+            'summary' => $row->reason,
+        ]));
         $payroll = PayrollRecord::query()->with('approval')->orderBy('period')->get()->map(fn (PayrollRecord $row) => $this->line([
             'Prepared payroll', 'Financial Staff', $row->period, str_replace('_', ' ', $row->approval->status ?? $row->state),
-        ], ['payroll_id' => $row->payroll_id]));
+        ], [
+            'payroll_id' => $row->payroll_id,
+            'summary' => $row->period,
+        ]));
 
         return $this->table('School Principal', 'Principal approvals', 'Review transaction corrections and prepared payroll.', ['Request', 'Requested by', 'Reason / period', 'Status'], $corrections->concat($payroll));
     }
 
     public function announcements(): View
     {
-        $rows = Announcement::query()->orderByDesc('published_at')->get()->map(fn (Announcement $row) => [
-            $row->title, $row->audience, $row->published ? 'Published' : 'Draft',
-        ]);
+        $rows = Announcement::query()->orderBy('published')->orderByDesc('published_at')->get()->map(fn (Announcement $row) => $this->line([
+            $row->title,
+            __(Forms::audienceLabel($row->audience)),
+            $row->published ? 'Published' : 'Draft',
+        ], $row->published ? [] : [
+            'announcement_id' => $row->announcement_id,
+            'title' => $row->title,
+        ]));
 
-        return $this->table('School Principal', 'School announcements', 'Draft and publish school announcements.', ['Title', 'Audience', 'Status'], $rows);
+        $role = request()->routeIs('admin.announcements') ? 'Administrative Staff' : 'School Principal';
+
+        return $this->table($role, 'School announcements', 'Draft and publish school announcements.', ['Title', 'Audience', 'Status'], $rows);
     }
 
     public function administrative(): View
     {
         return $this->menu('Administrative Staff', 'Administrative Staff dashboard', 'Select an authorized workspace.', [
             ['Student records', route('admin.students')],
-            ['Staff records', route('admin.staff')],
-            ['Academic structure', route('admin.structure')],
+            ['Academic years', route('admin.structure.years')],
+            ['Classes', route('admin.structure.classes')],
+            ['Subjects', route('admin.structure.subjects')],
+            ['Teaching assignments', route('admin.structure.assignments')],
             ['Enrollment', route('admin.enrollment')],
             ['Timetable', route('admin.timetable')],
             ['School entry', route('admin.entry')],
@@ -142,15 +189,37 @@ class SchoolController extends Controller
                 $row->schoolClass->class_name,
                 ucfirst($row->student->student_status),
             ]);
-        $links = GuardianLink::query()->with(['guardian.profile.person', 'student.profile.person'])->where('active', 1)->get()
-            ->map(fn (GuardianLink $row) => $this->line([
-                $row->guardian->profile->person->preferred_name,
-                $row->student->profile->person->preferred_name,
-            ], ['link_id' => $row->link_id]));
+        $links = GuardianLink::query()->with(['guardian.profile.person', 'student.profile.person'])->where('active', 1)
+            ->when(request('q'), function ($query, $search) {
+                $query->where(function ($inner) use ($search) {
+                    $inner->whereHas('guardian.profile.person', fn ($person) => $person->where('preferred_name', 'like', '%'.$search.'%'))
+                        ->orWhereHas('student', function ($student) use ($search) {
+                            $student->where('student_number', 'like', '%'.$search.'%')
+                                ->orWhereHas('profile.person', fn ($person) => $person->where('preferred_name', 'like', '%'.$search.'%'));
+                        });
+                });
+            })
+            ->get()
+            ->groupBy('guardian_profile_id')
+            ->map(function ($group) {
+                $students = $group->sortBy(fn (GuardianLink $row) => $row->student->profile->person->preferred_name);
+
+                return $this->line([
+                    $group->first()->guardian->profile->person->preferred_name,
+                    $students->map(fn (GuardianLink $row) => $row->student->profile->person->preferred_name)->join(', '),
+                ], [
+                    'guardian_profile_id' => $group->first()->guardian_profile_id,
+                    'students' => $students->mapWithKeys(fn (GuardianLink $row) => [
+                        $row->student_profile_id => $row->student->profile->person->preferred_name,
+                    ])->all(),
+                ]);
+            })
+            ->sortBy(fn (array $row) => $row['cells'][0])
+            ->values();
 
         return $this->table('Administrative Staff', 'Student records', 'Search and open the school register.', ['Name', 'Student ID', 'Class', 'Status'], $rows, null, [[
-            'title' => 'Guardian links',
-            'headers' => ['Guardian', 'Student'],
+            'title' => 'Guardians',
+            'headers' => ['Guardian', 'Students'],
             'rows' => $links,
         ]]);
     }
@@ -176,31 +245,173 @@ class SchoolController extends Controller
         return $this->table('Administrative Staff', 'Staff records', 'Teaching staff are marked on the teacher profile.', ['Name', 'Staff ID', 'Profile', 'Employment'], $rows);
     }
 
-    public function structure(): View
+    public function structure(): RedirectResponse
     {
-        $rows = TeachingAssignment::query()->with(['schoolClass.year', 'subject', 'teacher.staff.profile.person'])->get()
-            ->map(fn (TeachingAssignment $row) => [
-                $row->schoolClass->class_name,
-                ucfirst($row->schoolClass->education_level).' school',
-                $row->subject->name,
-                $row->teacher->staff->profile->person->preferred_name,
-                $row->schoolClass->year->label,
-            ]);
+        return redirect()->route('admin.structure.years');
+    }
 
-        return $this->table('Administrative Staff', 'Academic structure', 'Years, classes, subjects, and teaching assignments.', ['Class', 'Level', 'Subject', 'Teacher', 'Year'], $rows);
+    public function years(): View
+    {
+        $labels = ['planned' => __('Planned'), 'current' => __('Current'), 'historical' => __('Historical')];
+        $rows = AcademicYear::query()->orderBy('label')->get()->map(function (AcademicYear $year) use ($labels) {
+            $allowed = $year->status === 'historical'
+                ? ['historical' => $labels['historical']]
+                : $labels;
+
+            return $this->line([
+                $year->label,
+                ucfirst($year->status),
+            ], [
+                'year_id' => $year->year_id,
+                'label' => $year->label,
+                'status' => $year->status,
+                'statuses' => $allowed,
+            ]);
+        });
+
+        return $this->table('Administrative Staff', 'Academic years', 'A year label is unique. A historical year stays historical.', ['Year', 'Status'], $rows);
+    }
+
+    public function classes(): View
+    {
+        $years = AcademicYear::query()->orderBy('label')->get();
+        $used = array_fill_keys(Enrollment::query()->distinct()->pluck('class_id')->all(), true);
+        foreach (TeachingAssignment::query()->distinct()->pluck('class_id') as $classId) {
+            $used[$classId] = true;
+        }
+        $rows = SchoolClass::query()->with('year')->orderBy('class_name')->get()
+            ->sortBy(fn (SchoolClass $row) => $row->year->label.' '.$row->class_name)
+            ->values()
+            ->map(function (SchoolClass $class) use ($years, $used) {
+                $choices = $years->filter(function (AcademicYear $year) use ($class, $used) {
+                    if (isset($used[$class->class_id])) {
+                        return $year->year_id === $class->academic_year_id;
+                    }
+                    if ($class->year->status === 'historical') {
+                        return $year->status === 'historical';
+                    }
+
+                    return $year->status !== 'historical';
+                })->mapWithKeys(fn (AcademicYear $year) => [$year->year_id => $year->label]);
+
+                return $this->line([
+                    $class->class_name,
+                    ucfirst($class->education_level),
+                    $class->year->label,
+                    ucfirst($class->year->status),
+                ], [
+                    'class_id' => $class->class_id,
+                    'class_name' => $class->class_name,
+                    'education_level' => $class->education_level,
+                    'academic_year_id' => $class->academic_year_id,
+                    'years' => $choices->all(),
+                ]);
+            });
+
+        return $this->table('Administrative Staff', 'Classes', 'A class name is unique inside its year. A historical class cannot move to the current year.', ['Class', 'Level', 'Year', 'Year status'], $rows);
+    }
+
+    public function subjects(): View
+    {
+        $rows = Subject::query()->orderBy('name')->get()->map(fn (Subject $subject) => $this->line([
+            $subject->name,
+        ], [
+            'subject_id' => $subject->subject_id,
+            'name' => $subject->name,
+        ]));
+
+        return $this->table('Administrative Staff', 'Subjects', 'A subject name is unique.', ['Subject'], $rows);
+    }
+
+    public function assignments(): View
+    {
+        $teachers = \App\Models\Teacher::query()->with('staff.profile.person')->get();
+        $activeTeachers = $teachers
+            ->filter(fn ($row) => $row->teaching_status === 'active' && $row->staff->employment_status === 'active')
+            ->mapWithKeys(fn ($row) => [$row->profile_id => $row->staff->profile->person->preferred_name]);
+        $subjects = Subject::query()->orderBy('name')->pluck('name', 'subject_id');
+        $classes = SchoolClass::query()->with('year')->orderBy('class_name')->get();
+        $used = collect(DB::select('
+            SELECT assignment_id AS id FROM scheduled_lesson
+            UNION SELECT teaching_assignment_id FROM lesson_content
+            UNION SELECT teaching_assignment_id FROM assignment
+            UNION SELECT teaching_assignment_id FROM quiz
+            UNION SELECT teaching_assignment_id FROM assessment
+        '))->pluck('id')->flip();
+        $rows = TeachingAssignment::query()->with(['schoolClass.year', 'subject', 'teacher.staff.profile.person'])->get()
+            ->sortBy(fn (TeachingAssignment $row) => $row->schoolClass->year->label.' '.$row->schoolClass->class_name.' '.$row->subject->name)
+            ->values()
+            ->map(function (TeachingAssignment $row) use ($activeTeachers, $teachers, $subjects, $classes, $used) {
+                $locked = $used->has($row->assignment_id);
+                $historical = $row->schoolClass->year->status === 'historical';
+                $teacherChoices = $activeTeachers->all();
+                if (! isset($teacherChoices[$row->teacher_id])) {
+                    $current = $teachers->firstWhere('profile_id', $row->teacher_id);
+                    if ($current) {
+                        $teacherChoices[$row->teacher_id] = $current->staff->profile->person->preferred_name;
+                    }
+                }
+                $subjectChoices = $locked
+                    ? [$row->subject_id => $row->subject->name]
+                    : $subjects->all();
+                $classChoices = $classes->filter(function (SchoolClass $class) use ($row, $locked, $historical) {
+                    if ($locked) {
+                        return $class->class_id === $row->class_id;
+                    }
+                    if ($historical) {
+                        return $class->year->status === 'historical';
+                    }
+
+                    return $class->year->status !== 'historical';
+                })->mapWithKeys(fn (SchoolClass $class) => [$class->class_id => $class->class_name.' · '.$class->year->label]);
+
+                return $this->line([
+                    $row->schoolClass->class_name,
+                    $row->subject->name,
+                    $row->teacher->staff->profile->person->preferred_name,
+                    $row->schoolClass->year->label,
+                    ucfirst($row->schoolClass->year->status),
+                ], [
+                    'assignment_id' => $row->assignment_id,
+                    'teacher_id' => $row->teacher_id,
+                    'subject_id' => $row->subject_id,
+                    'class_id' => $row->class_id,
+                    'summary' => $row->teacher->staff->profile->person->preferred_name.' · '.$row->subject->name.' · '.$row->schoolClass->class_name,
+                    'teachers' => $teacherChoices,
+                    'subjects' => $subjectChoices,
+                    'classes' => $classChoices->all(),
+                ]);
+            });
+
+        return $this->table('Administrative Staff', 'Teaching assignments', 'One teacher per subject in a class. A historical class stays out of an open year.', ['Class', 'Subject', 'Teacher', 'Year', 'Year status'], $rows);
     }
 
     public function enrollment(): View
     {
+        $classesByYear = SchoolClass::query()->orderBy('class_name')->get()->groupBy('academic_year_id');
         $rows = Enrollment::query()->with(['student.profile.person', 'schoolClass', 'year'])->orderBy('start_date')->get()
-            ->map(fn (Enrollment $row) => $this->line([
-                $row->student->profile->person->preferred_name,
-                $row->year->label,
-                $row->schoolClass->class_name,
-                ucfirst($row->status),
-                $row->start_date,
-                $row->end_date ?? '—',
-            ], $row->status === 'active' ? ['enrollment_id' => $row->enrollment_id] : []));
+            ->map(function (Enrollment $row) use ($classesByYear) {
+                $bind = [];
+                if ($row->status === 'active') {
+                    $others = ($classesByYear->get($row->academic_year_id) ?? collect())
+                        ->where('class_id', '!=', $row->class_id);
+                    $bind = [
+                        'enrollment_id' => $row->enrollment_id,
+                        'student' => $row->student->profile->person->preferred_name,
+                        'current_class' => $row->schoolClass->class_name,
+                        'classes' => $others->mapWithKeys(fn (SchoolClass $class) => [$class->class_id => $class->class_name])->all(),
+                    ];
+                }
+
+                return $this->line([
+                    $row->student->profile->person->preferred_name,
+                    $row->year->label,
+                    $row->schoolClass->class_name,
+                    ucfirst($row->status),
+                    $row->start_date,
+                    $row->end_date ?? '—',
+                ], $bind);
+            });
 
         $sections = [];
         if (request('class_id') && request('on')) {
@@ -254,15 +465,26 @@ class SchoolController extends Controller
     public function results(): View
     {
         $rows = Grade::query()->with(['student.profile.person', 'assessment', 'release'])->orderBy('assessment_id')->get()
-            ->map(fn (Grade $row) => $this->line([
-                $row->assessment->name,
-                $row->student->profile->person->preferred_name,
-                $row->value,
-                $row->release?->status === 'released' ? 'Released' : 'Pending verification',
-            ], [
-                'assessment_id' => $row->assessment_id,
-                'release_id' => $row->release?->status === 'verified' ? $row->release_id : null,
-            ]));
+            ->map(function (Grade $row) {
+                $state = match ($row->release?->status) {
+                    'released' => 'Released',
+                    'verified' => 'Verified',
+                    default => 'Pending verification',
+                };
+                $bind = ['summary' => $row->assessment->name];
+                if ($row->release === null) {
+                    $bind['assessment_id'] = $row->assessment_id;
+                } elseif ($row->release->status === 'verified') {
+                    $bind['release_id'] = $row->release_id;
+                }
+
+                return $this->line([
+                    $row->assessment->name,
+                    $row->student->profile->person->preferred_name,
+                    $row->value,
+                    $state,
+                ], $bind);
+            });
 
         return $this->table('Administrative Staff', 'Verify and release results', 'Students and linked guardians see released results only.', ['Assessment', 'Student', 'Grade / 20', 'State'], $rows);
     }
@@ -651,13 +873,39 @@ class SchoolController extends Controller
             ->where('account_id', $this->account()->account_id)
             ->where('superseded', 0)
             ->orderByDesc('created_at')
-            ->get()->map(fn (Notification $row) => [
+            ->get()->map(fn (Notification $row) => $this->line([
                 ucfirst($row->notification_type),
                 $row->attendance?->lesson->assignment->subject->name.' · '.$row->attendance?->lesson->assignment->schoolClass->class_name,
+                $row->read_at ? 'Read' : 'Unread',
                 $row->created_at,
-            ]);
+            ], $row->read_at ? [] : [
+                'notification_id' => $row->notification_id,
+                'id' => $row->notification_id,
+                'kind' => 'notification',
+                'summary' => ucfirst($row->notification_type),
+            ]));
 
-        return $this->table('Parent / Guardian', 'Notifications', 'Current alerts for your linked child. Superseded alerts stay in the audit history.', ['Notification', 'Class', 'Created'], $rows);
+        return $this->table('Parent / Guardian', 'Notifications', 'Current alerts for your linked child. Superseded alerts stay in the audit history.', ['Notification', 'Class', 'State', 'Created'], $rows);
+    }
+
+    public function readNotice(Request $request)
+    {
+        $data = $request->validate([
+            'kind' => ['required', 'in:announcement,notification'],
+            'id' => ['required', 'uuid'],
+        ]);
+        if (! Inbox::read($this->account(), $data['kind'], $data['id'])) {
+            throw ValidationException::withMessages(['form' => 'That notification is not in your list.']);
+        }
+
+        return back()->with('status', 'Notification read.');
+    }
+
+    public function readAllNotices()
+    {
+        Inbox::readAll($this->account());
+
+        return back()->with('status', 'Notifications read.');
     }
 
     public function libraryManager(): View
@@ -771,12 +1019,17 @@ class SchoolController extends Controller
                 $cells[] = $row->assignment->teacher->staff->profile->person->preferred_name;
             }
             $cells[] = $row->published ? 'Published' : 'Draft';
-
-            return $this->line($cells, [
+            $bind = [
                 'lesson_id' => $row->lesson_id,
+                'summary' => $row->assignment->schoolClass->class_name.' · '.$row->assignment->subject->name,
                 'starts_at' => str_replace(' ', 'T', substr((string) $row->starts_at, 0, 16)),
                 'ends_at' => str_replace(' ', 'T', substr((string) $row->ends_at, 0, 16)),
-            ]);
+            ];
+            if (! $row->published) {
+                $bind['draft_lesson_id'] = $row->lesson_id;
+            }
+
+            return $this->line($cells, $bind);
         });
     }
 

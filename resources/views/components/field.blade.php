@@ -2,7 +2,7 @@
 @php $fieldId = 'field-'.$field['name'].'-'.substr(uniqid(), -8); @endphp
 
 @if ($field['type'] === 'hidden')
-    <input type="hidden" name="{{ $field['name'] }}" value="{{ old($field['name']) }}">
+    <input type="hidden" name="{{ $field['name'] }}" value="{{ old($field['name'], $field['value'] ?? '') }}">
 @elseif ($field['type'] === 'summary')
     <div class="border rounded p-3 mb-3">
         <div class="row g-3">
@@ -28,11 +28,14 @@
     <div class="{{ $compact ? 'flex-grow-1' : 'mb-3' }}">
         <label class="form-label" for="{{ $fieldId }}">{{ __($field['label']) }}</label>
         @if ($field['type'] === 'select')
-            <select class="form-select" id="{{ $fieldId }}" name="{{ $field['name'] }}" @required($field['required'] && ! $disabled) @disabled($disabled)>
-                @unless ($field['required'])
+            @php
+                $options = $field['options'] instanceof \Illuminate\Support\Collection ? $field['options']->all() : (array) $field['options'];
+            @endphp
+            <select class="form-select" id="{{ $fieldId }}" name="{{ $field['name'] }}{{ ! empty($field['multiple']) ? '[]' : '' }}" @if (! empty($field['multiple'])) multiple size="6" @endif @if (! empty($field['choices'])) data-choices="{{ $field['choices'] }}" @endif @required($field['required'] && ! $disabled) @disabled($disabled)>
+                @unless ($field['required'] || array_key_exists('', $options))
                     <option value="">{{ __('Select') }}</option>
                 @endunless
-                @foreach ($field['options'] as $value => $label)
+                @foreach ($options as $value => $label)
                     <option value="{{ $value }}" @selected((string) old($field['name'], request($field['name'])) === (string) $value)>{{ __($label) }}</option>
                 @endforeach
             </select>

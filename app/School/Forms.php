@@ -2,11 +2,8 @@
 
 namespace App\School;
 
-use App\Models\AcademicResultRelease;
-use App\Models\Account;
 use App\Models\Assessment;
 use App\Models\Assignment;
-use App\Models\DataRetentionRule;
 use App\Models\DigitalResource;
 use App\Models\Enrollment;
 use App\Models\GuardianLink;
@@ -39,9 +36,13 @@ class Forms
             'principal.announcements', 'admin.announcements' => self::announcements(),
             'admin.students' => self::students(),
             'admin.staff' => self::staff(),
-            'admin.structure' => self::structure(),
+            'admin.structure.years' => self::structureYears(),
+            'admin.structure.classes' => self::structureClasses(),
+            'admin.structure.subjects' => self::structureSubjects(),
+            'admin.structure.assignments' => self::structureAssignments(),
             'admin.enrollment' => self::enrollment(),
             'admin.timetable' => self::timetable(),
+            'guardian.notifications' => self::notices(),
             'admin.entry' => self::entry(),
             'admin.results' => self::results(),
             'finance.payroll' => self::finance(),
@@ -60,13 +61,14 @@ class Forms
     private static function accounts(): array
     {
         $roles = Role::query()->orderBy('role_name')->pluck('role_name', 'role_id');
-        $accounts = Account::query()->with('person')->orderBy('login_name')->get()
-            ->mapWithKeys(fn (Account $account) => [$account->account_id => $account->person->preferred_name.' · '.$account->login_name]);
+
+        $search = [self::field('q', 'Name or email', 'text', false)];
+        if (request()->filled('role')) {
+            $search[] = self::field('role', 'Role', 'hidden', false, request('role'));
+        }
 
         return [
-            self::form('Search', route('super.accounts'), 'Search', [
-                self::field('q', 'Name or email', 'text', false),
-            ], 'get'),
+            self::form('Search', route('super.accounts'), 'Search', $search, 'get'),
             self::form('Create account', route('super.accounts.store'), 'Create account', [
                 self::field('preferred_name', 'Name'),
                 self::field('login_name', 'Email', 'email'),
@@ -75,27 +77,25 @@ class Forms
                 self::select('role_id', 'Role', $roles, false),
             ]),
             self::bound(self::form('Activate or deactivate', route('super.accounts.status'), 'Save status', [
-                self::select('account_id', 'Account', $accounts),
+                self::field('account_id', 'Account', 'hidden'),
                 self::select('account_status', 'Status', ['pending' => 'Pending', 'active' => 'Active', 'disabled' => 'Disabled']),
             ]), 'account_id', 'Status'),
             self::bound(self::form('Assign role', route('super.accounts.assign'), 'Assign role', [
-                self::select('account_id', 'Account', $accounts),
-                self::select('role_id', 'Role', $roles),
+                self::field('account_id', 'Account', 'hidden'),
+                self::select('role_id', 'Role', $roles, true, 'assignable_roles'),
             ]), 'account_id', 'Assign role'),
             self::bound(self::form('Remove role', route('super.accounts.remove'), 'Remove role', [
-                self::select('account_id', 'Account', $accounts),
-                self::select('role_id', 'Role', $roles),
+                self::field('account_id', 'Account', 'hidden'),
+                self::select('role_id', 'Role', $roles, true, 'removable_roles'),
             ]), 'account_id', 'Remove role'),
         ];
     }
 
     private static function retention(): array
     {
-        $rules = DataRetentionRule::query()->orderBy('category')->pluck('category', 'rule_id');
-
         return [
             self::bound(self::form('Retention rule', route('retention.store'), 'Save rule', [
-                self::select('rule_id', 'Category', $rules),
+                self::field('rule_id', 'Category', 'hidden'),
                 self::field('retention_period', 'Period', 'text', false),
                 self::field('policy_reference', 'Policy reference', 'text', false),
                 self::field('effective_from', 'Effective date', 'date', false),
@@ -108,18 +108,15 @@ class Forms
 
     private static function approvals(): array
     {
-        $corrections = \App\Models\FinancialCorrectionRequest::query()->where('approval_state', 'pending')->orderBy('requested_at')->get()
-            ->mapWithKeys(fn ($row) => [$row->request_id => $row->reason]);
-        $payroll = PayrollRecord::query()->where('state', 'pending_approval')->get()
-            ->mapWithKeys(fn (PayrollRecord $row) => [$row->payroll_id => $row->period]);
-
         return [
             self::bound(self::form('Transaction correction', route('principal.corrections'), 'Save decision', [
-                self::select('request_id', 'Request', $corrections),
+                self::field('request_id', 'Request', 'hidden'),
+                self::field('summary', 'Request', 'static', false),
                 self::select('decision', 'Decision', ['approved' => 'Approve', 'rejected' => 'Reject']),
             ]), 'request_id', 'Decide'),
             self::bound(self::form('Prepared payroll', route('principal.payroll'), 'Save decision', [
-                self::select('payroll_id', 'Payroll', $payroll),
+                self::field('payroll_id', 'Payroll', 'hidden'),
+                self::field('summary', 'Payroll', 'static', false),
                 self::select('decision', 'Decision', ['approved' => 'Approve', 'rejected' => 'Reject']),
             ]), 'payroll_id', 'Decide'),
         ];
@@ -127,7 +124,7 @@ class Forms
 
     private static function announcements(): array
     {
-        return [
+        $forms = [
             self::form('Announcement', route('announcements.store'), 'Save announcement', [
                 self::field('title', 'Title'),
                 self::select('audience', 'Audience', self::audiences()),
@@ -135,6 +132,14 @@ class Forms
                 self::field('publish', 'Publish now', 'checkbox', false),
             ]),
         ];
+        if (\App\Models\Announcement::query()->where('published', 0)->exists()) {
+            $forms[] = self::bound(self::form('Publish announcement', route('announcements.publish'), 'Publish', [
+                self::field('announcement_id', 'Announcement', 'hidden'),
+                self::field('title', 'Title', 'static', false),
+            ], 'post', false, 'Publishing sends this announcement to the people in its audience.'), 'announcement_id', 'Publish');
+        }
+
+        return $forms;
     }
 
     private static function students(): array
@@ -142,8 +147,6 @@ class Forms
         $guardians = ParentGuardian::query()->with('profile.person')->get()
             ->mapWithKeys(fn ($row) => [$row->profile_id => $row->profile->person->preferred_name]);
         $students = self::studentsList();
-        $links = GuardianLink::query()->with(['guardian.profile.person', 'student.profile.person'])->where('active', 1)->get()
-            ->mapWithKeys(fn (GuardianLink $row) => [$row->link_id => $row->guardian->profile->person->preferred_name.' → '.$row->student->profile->person->preferred_name]);
 
         return [
             self::form('Search', route('admin.students'), 'Search', [self::field('q', 'Name or student ID', 'text', false)], 'get'),
@@ -160,8 +163,9 @@ class Forms
                 self::field('verification_evidence_ref', 'Identity and relationship evidence'),
             ]),
             self::bound(self::form('Revoke link', route('admin.guardians.revoke'), 'Revoke link', [
-                self::select('link_id', 'Active link', $links),
-            ]), 'link_id', 'Revoke'),
+                self::field('guardian_profile_id', 'Guardian', 'hidden'),
+                self::select('student_profile_ids', 'Students', [], true, 'students', true),
+            ]), 'guardian_profile_id', 'Revoke'),
         ];
     }
 
@@ -196,40 +200,99 @@ class Forms
         ];
     }
 
-    private static function structure(): array
+    private static function structureYears(): array
     {
-        $years = AcademicYear::query()->orderBy('label')->pluck('label', 'year_id');
-        $teachers = Teacher::query()->with('staff.profile.person')->where('teaching_status', 'active')->get()
-            ->mapWithKeys(fn (Teacher $row) => [$row->profile_id => $row->staff->profile->person->preferred_name]);
-        $subjects = Subject::query()->orderBy('name')->pluck('name', 'subject_id');
-        $classes = self::classes();
+        $statuses = ['planned' => 'Planned', 'current' => 'Current', 'historical' => 'Historical'];
 
         return [
             self::form('Academic year', route('admin.years.store'), 'Save year', [
                 self::field('label', 'Label'),
-                self::select('status', 'Status', ['planned' => 'Planned', 'current' => 'Current', 'historical' => 'Historical']),
+                self::select('status', 'Status', $statuses),
             ]),
+            self::bound(self::form('Edit academic year', route('admin.years.update'), 'Save year', [
+                self::field('year_id', 'Year', 'hidden'),
+                self::field('label', 'Label'),
+                self::select('status', 'Status', $statuses, true, 'statuses'),
+            ], 'post', false, 'A year label is unique. A historical year stays historical.'), 'year_id', 'Edit'),
+            self::bound(self::form('Remove academic year', route('admin.years.remove'), 'Remove year', [
+                self::field('year_id', 'Year', 'hidden'),
+                self::field('label', 'Year', 'static', false),
+            ], 'post', false, 'A year that still has classes, enrollments, or teaching assignments cannot be removed.'), 'year_id', 'Remove'),
+        ];
+    }
+
+    private static function structureClasses(): array
+    {
+        $years = AcademicYear::query()->orderBy('label')->pluck('label', 'year_id');
+        $levels = ['primary' => 'Primary', 'middle' => 'Middle', 'secondary' => 'Secondary'];
+
+        return [
             self::form('Class', route('admin.classes.store'), 'Save class', [
                 self::select('academic_year_id', 'Year', $years),
-                self::select('education_level', 'Level', ['primary' => 'Primary', 'middle' => 'Middle', 'secondary' => 'Secondary']),
+                self::select('education_level', 'Level', $levels),
                 self::field('class_name', 'Class name'),
             ]),
+            self::bound(self::form('Edit class', route('admin.classes.update'), 'Save class', [
+                self::field('class_id', 'Class', 'hidden'),
+                self::field('class_name', 'Class name'),
+                self::select('education_level', 'Level', $levels),
+                self::select('academic_year_id', 'Year', [], true, 'years'),
+            ], 'post', false, 'A class name is unique inside its year. A historical class cannot move to the current year, and a class with students or teachers keeps its year.'), 'class_id', 'Edit'),
+            self::bound(self::form('Remove class', route('admin.classes.remove'), 'Remove class', [
+                self::field('class_id', 'Class', 'hidden'),
+                self::field('class_name', 'Class', 'static', false),
+            ], 'post', false, 'A class that still has enrollments or teaching assignments cannot be removed.'), 'class_id', 'Remove'),
+        ];
+    }
+
+    private static function structureSubjects(): array
+    {
+        return [
             self::form('Subject', route('admin.subjects.store'), 'Save subject', [
                 self::field('name', 'Name'),
             ]),
+            self::bound(self::form('Edit subject', route('admin.subjects.update'), 'Save subject', [
+                self::field('subject_id', 'Subject', 'hidden'),
+                self::field('name', 'Name'),
+            ], 'post', false, 'A subject name is unique.'), 'subject_id', 'Edit'),
+            self::bound(self::form('Remove subject', route('admin.subjects.remove'), 'Remove subject', [
+                self::field('subject_id', 'Subject', 'hidden'),
+                self::field('name', 'Subject', 'static', false),
+            ], 'post', false, 'A subject that is used by a coefficient, a weight rule, or a teaching assignment cannot be removed.'), 'subject_id', 'Remove'),
+        ];
+    }
+
+    private static function structureAssignments(): array
+    {
+        $teachers = Teacher::query()->with('staff.profile.person')->where('teaching_status', 'active')->get()
+            ->filter(fn (Teacher $row) => $row->staff->employment_status === 'active')
+            ->mapWithKeys(fn (Teacher $row) => [$row->profile_id => $row->staff->profile->person->preferred_name]);
+        $subjects = Subject::query()->orderBy('name')->pluck('name', 'subject_id');
+        $classes = SchoolClass::query()->with('year')->orderBy('class_name')->get()
+            ->filter(fn (SchoolClass $row) => $row->year->status !== 'historical')
+            ->mapWithKeys(fn (SchoolClass $row) => [$row->class_id => $row->class_name.' · '.$row->year->label]);
+
+        return [
             self::form('Assign teacher', route('admin.assignments.store'), 'Assign teacher', [
                 self::select('teacher_id', 'Teacher', $teachers),
                 self::select('subject_id', 'Subject', $subjects),
                 self::select('class_id', 'Class', $classes),
             ]),
+            self::bound(self::form('Edit teaching assignment', route('admin.assignments.update'), 'Save assignment', [
+                self::field('assignment_id', 'Assignment', 'hidden'),
+                self::select('teacher_id', 'Teacher', [], true, 'teachers'),
+                self::select('subject_id', 'Subject', [], true, 'subjects'),
+                self::select('class_id', 'Class', [], true, 'classes'),
+            ], 'post', false, 'One teacher per subject in a class. A historical class stays out of an open year. Lessons, grades, or work keep the subject and class.'), 'assignment_id', 'Edit'),
+            self::bound(self::form('Remove teaching assignment', route('admin.assignments.remove'), 'Remove assignment', [
+                self::field('assignment_id', 'Assignment', 'hidden'),
+                self::field('summary', 'Assignment', 'static', false),
+            ], 'post', false, 'An assignment that already has lessons, grades, or work cannot be removed.'), 'assignment_id', 'Remove'),
         ];
     }
 
     private static function enrollment(): array
     {
-        $active = Enrollment::query()->with(['student.profile.person', 'schoolClass'])->where('status', 'active')->get()
-            ->mapWithKeys(fn (Enrollment $row) => [$row->enrollment_id => $row->student->profile->person->preferred_name.' · '.$row->schoolClass->class_name]);
-
         return [
             self::form('Class roster on a date', route('admin.enrollment'), 'Show roster', [
                 self::select('class_id', 'Class', self::classes()),
@@ -241,10 +304,12 @@ class Forms
                 self::field('start_date', 'Start', 'date'),
             ]),
             self::bound(self::form('Transfer', route('admin.enrollment.transfer'), 'Transfer', [
-                self::select('enrollment_id', 'Current enrollment', $active),
-                self::select('class_id', 'New class', self::classes()),
+                self::field('enrollment_id', 'Enrollment', 'hidden'),
+                self::field('student', 'Student', 'static', false),
+                self::field('current_class', 'Current class', 'static', false),
+                self::select('class_id', 'New class', [], true, 'classes'),
                 self::field('effective_date', 'Effective date', 'date'),
-            ]), 'enrollment_id', 'Transfer'),
+            ], 'post', false, 'The student comes from this row. The current class is not offered.'), 'enrollment_id', 'Transfer'),
         ];
     }
 
@@ -252,24 +317,28 @@ class Forms
     {
         $assignments = TeachingAssignment::query()->with(['teacher.staff.profile.person', 'subject', 'schoolClass'])->get()
             ->mapWithKeys(fn (TeachingAssignment $row) => [$row->assignment_id => $row->schoolClass->class_name.' · '.$row->subject->name.' · '.$row->teacher->staff->profile->person->preferred_name]);
-        $lessons = ScheduledLesson::query()->with('assignment.subject')->orderBy('starts_at')->get()
-            ->mapWithKeys(fn (ScheduledLesson $row) => [$row->lesson_id => $row->starts_at.' · '.$row->assignment->subject->name.($row->published ? '' : ' · draft')]);
 
-        return [
+        $forms = [
             self::form('Add lesson', route('admin.timetable.store'), 'Save draft', [
                 self::select('assignment_id', 'Class, subject, and teacher', $assignments),
                 self::field('starts_at', 'Start', 'datetime-local'),
                 self::field('ends_at', 'End', 'datetime-local'),
             ]),
             self::bound(self::form('Edit lesson time', route('admin.timetable.update'), 'Save time', [
-                self::select('lesson_id', 'Lesson', $lessons),
+                self::field('lesson_id', 'Lesson', 'hidden'),
+                self::field('summary', 'Lesson', 'static', false),
                 self::field('starts_at', 'Start', 'datetime-local'),
                 self::field('ends_at', 'End', 'datetime-local'),
             ]), 'lesson_id', 'Edit'),
-            self::bound(self::form('Publish lesson', route('admin.timetable.publish'), 'Publish', [
-                self::select('lesson_id', 'Draft or lesson', $lessons),
-            ]), 'lesson_id', 'Publish'),
         ];
+        if (ScheduledLesson::query()->where('published', 0)->exists()) {
+            $forms[] = self::bound(self::form('Publish lesson', route('admin.timetable.publish'), 'Publish', [
+                self::field('lesson_id', 'Lesson', 'hidden'),
+                self::field('summary', 'Lesson', 'static', false),
+            ], 'post', false, 'Publishing shows this lesson to students and guardians. A published lesson is not published again.'), 'draft_lesson_id', 'Publish');
+        }
+
+        return $forms;
     }
 
     private static function entry(): array
@@ -293,16 +362,41 @@ class Forms
 
     private static function results(): array
     {
-        $assessments = Assessment::query()->orderBy('name')->pluck('name', 'assessment_id');
-        $releases = AcademicResultRelease::query()->where('status', 'verified')->pluck('release_id', 'release_id');
+        $forms = [];
+        if (\App\Models\Grade::query()->whereNull('release_id')->exists()) {
+            $forms[] = self::bound(self::form('Verify results', route('admin.results.verify'), 'Verify', [
+                self::field('assessment_id', 'Assessment', 'hidden'),
+                self::field('summary', 'Assessment', 'static', false),
+            ], 'post', false, 'This verifies every unverified grade on this assessment.'), 'assessment_id', 'Verify');
+        }
+        if (\App\Models\AcademicResultRelease::query()->where('status', 'verified')->exists()) {
+            $forms[] = self::bound(self::form('Release results', route('admin.results.release'), 'Release', [
+                self::field('release_id', 'Release', 'hidden'),
+                self::field('summary', 'Assessment', 'static', false),
+            ], 'post', false, 'Students and linked guardians can see these results after release.'), 'release_id', 'Release');
+        }
+
+        return $forms;
+    }
+
+    private static function notices(): array
+    {
+        $unread = \App\Models\Notification::query()
+            ->where('account_id', Auditor::account()->account_id)
+            ->where('superseded', 0)
+            ->whereNull('read_at')
+            ->exists();
+        if (! $unread) {
+            return [];
+        }
 
         return [
-            self::bound(self::form('Verify results', route('admin.results.verify'), 'Verify', [
-                self::select('assessment_id', 'Assessment', $assessments),
-            ]), 'assessment_id', 'Verify'),
-            self::bound(self::form('Release results', route('admin.results.release'), 'Release', [
-                self::select('release_id', 'Verified release', $releases),
-            ]), 'release_id', 'Release'),
+            self::form('Read all', route('notifications.read-all'), 'Read all', [], 'post', false, 'Marks every unread notification as read.'),
+            self::bound(self::form('Read notification', route('notifications.read'), 'Read', [
+                self::field('kind', 'Kind', 'hidden'),
+                self::field('id', 'Notification', 'hidden'),
+                self::field('summary', 'Notification', 'static', false),
+            ]), 'notification_id', 'Read'),
         ];
     }
 
@@ -362,17 +456,17 @@ class Forms
     private static function reports(): array
     {
         return [
-            self::form('Generate report', route('reports'), 'Generate', [
-                self::select('type', 'Type', [
-                    'academic' => 'Academic',
-                    'attendance' => 'Attendance',
-                    'finance' => 'Finance',
-                    'enrollment' => 'Enrollment',
-                    'staff' => 'Staff',
-                ]),
-                self::select('class_id', 'Scope', collect(['' => 'Whole school'])->union(self::classes()), false),
-                self::field('from', 'From', 'date'),
-                self::field('to', 'To', 'date'),
+            self::form('Choose a report', route('reports'), 'Show report', [
+                self::select('type', 'Report', [
+                    'enrollment' => 'Enrollment — students in class',
+                    'academic' => 'Released grades',
+                    'attendance' => 'Lesson attendance',
+                    'finance' => 'Student payments',
+                    'staff' => 'Staff list',
+                ], false),
+                self::select('class_id', 'Class', collect(['' => 'Whole school'])->union(self::classes()), false),
+                self::field('from', 'From', 'date', false),
+                self::field('to', 'To', 'date', false),
             ], 'get'),
         ];
     }
@@ -590,8 +684,19 @@ class Forms
         return array_key_exists($value, self::audiences());
     }
 
+    public static function audienceLabel(string $value): string
+    {
+        return self::audiences()[$value] ?? $value;
+    }
+
+    private static ?array $audiences = null;
+
     private static function audiences(): array
     {
+        if (self::$audiences !== null) {
+            return self::$audiences;
+        }
+
         $groups = [
             'school' => 'Whole school',
             'teachers' => 'Teachers',
@@ -603,7 +708,7 @@ class Forms
             $groups['class:'.$id] = $label;
         }
 
-        return $groups;
+        return self::$audiences = $groups;
     }
 
     private static function studentsList()
@@ -625,14 +730,19 @@ class Forms
         return TeachingAssignment::query()->where('teacher_id', $teacher?->profile_id)->pluck('assignment_id');
     }
 
-    private static function field(string $name, string $label, string $type = 'text', bool $required = true): array
+    private static function field(string $name, string $label, string $type = 'text', bool $required = true, mixed $value = null): array
     {
-        return compact('name', 'label', 'type', 'required');
+        return compact('name', 'label', 'type', 'required', 'value');
     }
 
-    private static function select(string $name, string $label, $options, bool $required = true): array
+    private static function select(string $name, string $label, $options, bool $required = true, ?string $choices = null, bool $multiple = false): array
     {
-        return ['name' => $name, 'label' => $label, 'type' => 'select', 'required' => $required, 'options' => $options];
+        $field = ['name' => $name, 'label' => $label, 'type' => 'select', 'required' => $required, 'options' => $options, 'multiple' => $multiple];
+        if ($choices !== null) {
+            $field['choices'] = $choices;
+        }
+
+        return $field;
     }
 
     private static function form(string $title, string $action, string $submit, array $fields, string $method = 'post', bool $disabled = false, ?string $reason = null): array

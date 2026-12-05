@@ -25,6 +25,8 @@ Route::post('/account-recovery', [SessionController::class, 'sendRecovery'])->na
 Route::middleware('sms.auth')->group(function () {
     Route::post('/sign-out', [SessionController::class, 'destroy'])->name('sign-out');
     Route::get('/home', [SchoolController::class, 'home'])->name('home');
+    Route::post('/notifications/read', [SchoolController::class, 'readNotice'])->name('notifications.read');
+    Route::post('/notifications/read-all', [SchoolController::class, 'readAllNotices'])->name('notifications.read-all');
     Route::get('/resources/{resource}/file', [LearningController::class, 'open'])->name('library.open');
 
     Route::middleware('sms.role:Super Administrator')->group(function () {
@@ -55,14 +57,18 @@ Route::middleware('sms.auth')->group(function () {
     Route::middleware('sms.role:School Principal,Administrative Staff')->group(function () {
         Route::get('/announcements', [SchoolController::class, 'announcements'])->name('principal.announcements');
         Route::get('/administrative/announcements', [SchoolController::class, 'announcements'])->name('admin.announcements');
-        Route::post('/announcements', [FinanceController::class, 'storeAnnouncement'])->middleware('sms.permit:announcement.publish')->name('announcements.store');
+        Route::post('/announcements', [FinanceController::class, 'storeAnnouncement'])->name('announcements.store');
+        Route::post('/announcements/publish', [FinanceController::class, 'publishAnnouncement'])->name('announcements.publish');
     });
 
     Route::middleware('sms.role:Administrative Staff')->group(function () {
         Route::get('/administrative', [SchoolController::class, 'administrative'])->name('admin.home');
         Route::get('/administrative/students', [SchoolController::class, 'students'])->name('admin.students');
-        Route::get('/administrative/staff', [SchoolController::class, 'staff'])->name('admin.staff');
         Route::get('/administrative/structure', [SchoolController::class, 'structure'])->name('admin.structure');
+        Route::get('/administrative/structure/years', [SchoolController::class, 'years'])->name('admin.structure.years');
+        Route::get('/administrative/structure/classes', [SchoolController::class, 'classes'])->name('admin.structure.classes');
+        Route::get('/administrative/structure/subjects', [SchoolController::class, 'subjects'])->name('admin.structure.subjects');
+        Route::get('/administrative/structure/assignments', [SchoolController::class, 'assignments'])->name('admin.structure.assignments');
         Route::get('/administrative/enrollment', [SchoolController::class, 'enrollment'])->name('admin.enrollment');
         Route::get('/administrative/timetable', [SchoolController::class, 'timetable'])->name('admin.timetable');
         Route::get('/administrative/school-entry', [SchoolController::class, 'schoolEntry'])->name('admin.entry');
@@ -72,12 +78,18 @@ Route::middleware('sms.auth')->group(function () {
             Route::post('/administrative/students', [RegistrarController::class, 'storeStudent'])->name('admin.students.store');
             Route::post('/administrative/guardians', [RegistrarController::class, 'linkGuardian'])->name('admin.guardians.link');
             Route::post('/administrative/guardians/revoke', [RegistrarController::class, 'revokeGuardian'])->name('admin.guardians.revoke');
-            Route::post('/administrative/staff', [RegistrarController::class, 'storeStaff'])->name('admin.staff.store');
-            Route::post('/administrative/staff/update', [RegistrarController::class, 'updateStaff'])->name('admin.staff.update');
             Route::post('/administrative/years', [RegistrarController::class, 'storeYear'])->name('admin.years.store');
+            Route::post('/administrative/years/update', [RegistrarController::class, 'updateYear'])->name('admin.years.update');
+            Route::post('/administrative/years/remove', [RegistrarController::class, 'removeYear'])->name('admin.years.remove');
             Route::post('/administrative/classes', [RegistrarController::class, 'storeClass'])->name('admin.classes.store');
+            Route::post('/administrative/classes/update', [RegistrarController::class, 'updateClass'])->name('admin.classes.update');
+            Route::post('/administrative/classes/remove', [RegistrarController::class, 'removeClass'])->name('admin.classes.remove');
             Route::post('/administrative/subjects', [RegistrarController::class, 'storeSubject'])->name('admin.subjects.store');
+            Route::post('/administrative/subjects/update', [RegistrarController::class, 'updateSubject'])->name('admin.subjects.update');
+            Route::post('/administrative/subjects/remove', [RegistrarController::class, 'removeSubject'])->name('admin.subjects.remove');
             Route::post('/administrative/assignments', [RegistrarController::class, 'storeAssignment'])->name('admin.assignments.store');
+            Route::post('/administrative/assignments/update', [RegistrarController::class, 'updateAssignment'])->name('admin.assignments.update');
+            Route::post('/administrative/assignments/remove', [RegistrarController::class, 'removeAssignment'])->name('admin.assignments.remove');
             Route::post('/administrative/enrollment', [RegistrarController::class, 'storeEnrollment'])->name('admin.enrollment.store');
             Route::post('/administrative/enrollment/transfer', [RegistrarController::class, 'transfer'])->name('admin.enrollment.transfer');
             Route::post('/administrative/school-entry', [RegistrarController::class, 'schoolEntry'])->name('admin.entry.store');
