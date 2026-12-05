@@ -29,6 +29,16 @@
         </aside>
         <main class="px-4 py-8 md:px-10">
             <article class="mx-auto max-w-4xl bg-paper px-6 py-8 shadow-sm md:px-10">
+                @if (session('status') && ! request()->routeIs('sign-in', 'recover'))
+                    <p class="mb-4 border-l-4 border-navy bg-panel px-3 py-2">{{ session('status') }}</p>
+                @endif
+                @if ($errors->any())
+                    <div class="mb-4 border-l-4 border-[#8d2f2f] bg-panel px-3 py-2 text-sm text-[#8d2f2f]">
+                        @foreach ($errors->all() as $error)
+                            <p>{{ $error }}</p>
+                        @endforeach
+                    </div>
+                @endif
                 @yield('content')
             </article>
         </main>

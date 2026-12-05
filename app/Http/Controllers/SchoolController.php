@@ -4,6 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Account;
 use App\Models\Announcement;
+use App\School\AttendanceDay;
+use App\School\Averages;
+use App\School\Forms;
 use App\Models\Assessment;
 use App\Models\AttendanceRecord;
 use App\Models\BiometricAdapterConfig;
@@ -45,12 +48,20 @@ class SchoolController extends Controller
         return $this->menu('Super Administrator', 'Super Administrator dashboard', 'Select an authorized workspace.', [
             ['Accounts and permissions', route('super.accounts')],
             ['Data retention', route('retention')],
+            ['Go-live gates', route('super.gates')],
         ]);
     }
 
     public function accounts(): View
     {
-        $rows = Person::query()->with(['account.roles'])->orderBy('preferred_name')->get()->map(fn (Person $person) => [
+        $query = Person::query()->with(['account.roles'])->orderBy('preferred_name');
+        if ($search = request('q')) {
+            $query->where(function ($inner) use ($search) {
+                $inner->where('preferred_name', 'like', '%'.$search.'%')
+                    ->orWhereHas('account', fn ($account) => $account->where('login_name', 'like', '%'.$search.'%'));
+            });
+        }
+        $rows = $query->get()->map(fn (Person $person) => [
             $person->preferred_name,
             $person->account->account_status ?? 'No account',
             $person->account?->roles->pluck('role_name')->join(', ') ?: '—',
@@ -89,15 +100,6 @@ class SchoolController extends Controller
         return $this->table('School Principal', 'School announcements', 'Draft and publish school announcements.', ['Title', 'Audience', 'Status'], $rows);
     }
 
-    public function reports(): View
-    {
-        return $this->table('Authorized reporting role', 'Reports and exports', 'Generate a report from the school records.', ['Report', 'Rows'], collect([
-            ['Students', (string) Enrollment::query()->where('status', 'active')->count()],
-            ['Finalized attendance', (string) AttendanceRecord::query()->where('validation_state', 'finalized')->count()],
-            ['Student payments', (string) StudentPayment::query()->count()],
-        ]));
-    }
-
     public function administrative(): View
     {
         return $this->menu('Administrative Staff', 'Administrative Staff dashboard', 'Select an authorized workspace.', [
@@ -109,12 +111,20 @@ class SchoolController extends Controller
             ['School entry', route('admin.entry')],
             ['Verify and release results', route('admin.results')],
             ['Reports and exports', route('reports')],
+            ['School announcements', route('admin.announcements')],
         ]);
     }
 
     public function students(): View
     {
-        $rows = Enrollment::query()->with(['student.profile.person', 'schoolClass'])->where('status', 'active')->get()
+        $rows = Enrollment::query()->with(['student.profile.person', 'schoolClass'])->where('status', 'active')
+            ->when(request('q'), function ($query, $search) {
+                $query->whereHas('student', function ($student) use ($search) {
+                    $student->where('student_number', 'like', '%'.$search.'%')
+                        ->orWhereHas('profile.person', fn ($person) => $person->where('preferred_name', 'like', '%'.$search.'%'));
+                });
+            })
+            ->get()
             ->map(fn (Enrollment $row) => [
                 $row->student->profile->person->preferred_name,
                 $row->student->student_number,
@@ -127,7 +137,12 @@ class SchoolController extends Controller
 
     public function staff(): View
     {
-        $rows = SchoolStaff::query()->with('profile.person')->orderBy('staff_number')->get()->map(fn (SchoolStaff $row) => [
+        $rows = SchoolStaff::query()->with('profile.person')->orderBy('staff_number')
+            ->when(request('q'), function ($query, $search) {
+                $query->where('staff_number', 'like', '%'.$search.'%')
+                    ->orWhereHas('profile.person', fn ($person) => $person->where('preferred_name', 'like', '%'.$search.'%'));
+            })
+            ->get()->map(fn (SchoolStaff $row) => [
             $row->profile->person->preferred_name,
             $row->staff_number,
             $row->profile->profile_kind,
@@ -163,7 +178,35 @@ class SchoolController extends Controller
                 $row->end_date ?? '—',
             ]);
 
-        return $this->table('Administrative Staff', 'Enrollment and transfers', 'One active class enrollment per student per year.', ['Student', 'Year', 'Class', 'Status', 'Start', 'End'], $rows, 'A second active class in the same year is rejected by the database.');
+        $sections = [];
+        if (request('class_id') && request('on')) {
+            $roster = Enrollment::query()->with('student.profile.person')
+                ->where('class_id', request('class_id'))
+                ->where('start_date', '<=', request('on'))
+                ->where(fn ($query) => $query->whereNull('end_date')->orWhere('end_date', '>=', request('on')))
+                ->get()->map(fn (Enrollment $row) => [
+                    $row->student->student_number,
+                    $row->student->profile->person->preferred_name,
+                    ucfirst($row->status),
+                ]);
+            $sections[] = [
+                'title' => 'Roster on '.request('on'),
+                'note' => 'The roster follows the enrollment that is effective on that date.',
+                'headers' => ['Student ID', 'Name', 'Enrollment'],
+                'rows' => $roster,
+            ];
+        }
+
+        return view('pages.show', [
+            'role' => 'Administrative Staff',
+            'title' => 'Enrollment and transfers',
+            'lead' => 'One active class enrollment per student per year.',
+            'note' => 'A second active class in the same year is rejected.',
+            'headers' => ['Student', 'Year', 'Class', 'Status', 'Start', 'End'],
+            'rows' => $rows,
+            'sections' => $sections,
+            'forms' => Forms::for('admin.enrollment'),
+        ]);
     }
 
     public function timetable(): View
@@ -250,7 +293,21 @@ class SchoolController extends Controller
                 $row->release?->status === 'released' ? 'Released' : 'Draft',
             ]);
 
-        return $this->table('Teacher', 'Assessments and grades', 'Grades use the 0–20 scale. Administrative staff verify and release them.', ['Assessment', 'Student', 'Grade / 20', 'State'], $rows);
+        $notes = ['Grades use the 0–20 scale. Results are released by administrative staff. The teacher cannot release them.'];
+        foreach ($this->assignmentIds() as $assignmentId) {
+            $assignment = TeachingAssignment::query()->find($assignmentId);
+            if ($assignment === null) {
+                continue;
+            }
+            $studentIds = Enrollment::query()->where('class_id', $assignment->class_id)->where('status', 'active')->pluck('student_id');
+            foreach ($studentIds as $studentId) {
+                $average = Averages::forStudent($studentId, false);
+                $notes[] = $average['note'];
+                break 2;
+            }
+        }
+
+        return $this->table('Teacher', 'Assessments and grades', 'Save a grade as a draft. Administrative staff verify and release it.', ['Assessment', 'Student', 'Grade / 20', 'State'], $rows, $notes[0]);
     }
 
     public function teacherAttendance(): View
@@ -303,6 +360,7 @@ class SchoolController extends Controller
             'lead' => ucfirst(str_replace('_', ' ', $quiz->lifecycle_state)).' · '.str_replace('_', ' ', $quiz->origin),
             'quiz' => $quiz->load('questions.options'),
             'showKey' => true,
+            'forms' => Forms::quiz($quiz->quiz_id),
         ]);
     }
 
@@ -346,7 +404,22 @@ class SchoolController extends Controller
                 $row->assessment->assignment->subject->name, $row->value, 'Published',
             ]);
 
-        return $this->table('Student', 'Published academic results', 'Released results only.', ['Subject', 'Grade / 20', 'State'], $rows);
+        $averages = Averages::forStudent($studentId, true);
+
+        return view('pages.show', [
+            'role' => 'Student',
+            'title' => 'Published academic results',
+            'lead' => 'Released results only.',
+            'note' => $averages['note'],
+            'headers' => ['Subject', 'Grade / 20', 'State'],
+            'rows' => $rows,
+            'sections' => [[
+                'title' => 'Averages',
+                'headers' => ['Subject', 'Average', 'Value'],
+                'rows' => $averages['rows'],
+            ]],
+            'forms' => [],
+        ]);
     }
 
     public function studentAttendance(): View
@@ -360,7 +433,10 @@ class SchoolController extends Controller
                 $row->lesson_start_snapshot, $row->lesson->assignment->subject->name, ucfirst($row->status).' - Finalized',
             ]);
 
-        return $this->table('Student', 'My attendance', 'Finalized lesson attendance.', ['When', 'Lesson', 'Status'], $rows);
+        $day = AttendanceDay::summary($studentId, now()->toDateString());
+        $note = $day['finalized'].' of '.$day['lessons'].' published lessons are finalized today.'.($day['partial'] ? ' This is a partial day.' : '');
+
+        return $this->table('Student', 'My attendance', 'Finalized lesson attendance. School entry does not set this status.', ['When', 'Lesson', 'Status'], $rows, $note);
     }
 
     public function studentLearning(): View
@@ -374,10 +450,10 @@ class SchoolController extends Controller
         $submissions = StudentSubmission::query()->with('assignment')
             ->where('student_id', $this->profile('student')->profile_id)
             ->get()->map(fn (StudentSubmission $row) => [
-                $row->assignment->title, 'Assignment', 'Submitted',
+                $row->assignment->title, 'Assignment', $row->feedback ? 'Feedback released' : 'Submitted', $row->feedback ?? '—',
             ]);
 
-        return $this->table('Student', 'Student learning', 'Open published activities and review your submissions.', ['Activity', 'Type', 'Status'], $quizzes->concat($submissions));
+        return $this->table('Student', 'Student learning', 'Open published activities, submit homework, and read released feedback.', ['Activity', 'Type', 'Status', 'Feedback'], $quizzes->map(fn ($row) => [$row[0], $row[1], $row[2], '—'])->concat($submissions));
     }
 
     public function studentQuizzes(): View
@@ -394,6 +470,11 @@ class SchoolController extends Controller
     public function studentQuiz(Quiz $quiz): View
     {
         abort_unless($quiz->lifecycle_state === 'published', 403);
+        $studentId = $this->profile('student')->profile_id;
+        $score = \App\Models\QuizResult::query()
+            ->where('released', 1)
+            ->whereHas('attempt', fn ($query) => $query->where('quiz_id', $quiz->quiz_id)->where('student_id', $studentId))
+            ->value('score');
 
         return view('pages.quiz', [
             'role' => 'Student',
@@ -401,6 +482,7 @@ class SchoolController extends Controller
             'lead' => 'Answer the published quiz.',
             'quiz' => $quiz->load('questions.options'),
             'showKey' => false,
+            'score' => $score,
         ]);
     }
 
@@ -420,7 +502,19 @@ class SchoolController extends Controller
     public function family(): View
     {
         $studentIds = $this->linkedStudentIds();
-        $rows = AttendanceRecord::query()->with(['student.profile.person', 'lesson.assignment.subject', 'lesson.assignment.schoolClass'])
+        $child = request('child');
+        if ($child !== null && $studentIds->contains($child)) {
+            $studentIds = collect([$child]);
+        }
+        $children = \App\Models\Student::query()->with('profile.person')->whereIn('profile_id', $this->linkedStudentIds())->get();
+        $date = request('on', now()->toDateString());
+        $summary = $studentIds->map(function ($studentId) use ($date) {
+            $day = AttendanceDay::summary($studentId, $date);
+            $name = \App\Models\Student::query()->with('profile.person')->find($studentId)?->profile->person->preferred_name;
+
+            return [$name, $date, $day['finalized'].' / '.$day['lessons'], $day['partial'] ? 'Partial day' : 'Complete or no lessons'];
+        });
+        $attendance = AttendanceRecord::query()->with(['student.profile.person', 'lesson.assignment.subject'])
             ->whereIn('student_id', $studentIds)
             ->where('validation_state', 'finalized')
             ->orderBy('lesson_start_snapshot')
@@ -429,10 +523,46 @@ class SchoolController extends Controller
                 $row->lesson->assignment->subject->name,
                 $row->lesson_start_snapshot,
                 ucfirst($row->status),
-                'Finalized',
             ]);
-
-        return $this->table('Parent / Guardian', 'Family portal', 'Finalized attendance for a verified linked child.', ['Child', 'Lesson', 'When', 'Attendance', 'Record state'], $rows);
+        $results = Grade::query()->with(['student.profile.person', 'assessment.assignment.subject'])
+            ->whereIn('student_id', $studentIds)
+            ->whereHas('release', fn ($query) => $query->where('status', 'released'))
+            ->get()->map(fn (Grade $row) => [
+                $row->student->profile->person->preferred_name,
+                $row->assessment->assignment->subject->name,
+                $row->value,
+            ]);
+        $classIds = Enrollment::query()->whereIn('student_id', $studentIds)->where('status', 'active')->pluck('class_id');
+        $timetable = ScheduledLesson::query()->with('assignment.subject')->where('published', 1)
+            ->whereHas('assignment', fn ($query) => $query->whereIn('class_id', $classIds))
+            ->orderBy('starts_at')->get()->map(fn (ScheduledLesson $row) => [$row->starts_at, $row->assignment->subject->name]);
+        $announcements = Announcement::query()->where('published', 1)->orderByDesc('published_at')->get()
+            ->map(fn (Announcement $row) => [$row->title, $row->audience, $row->published_at]);
+        return view('pages.show', [
+            'role' => 'Parent / Guardian',
+            'title' => 'Family portal',
+            'lead' => 'Linked children only. Revoked links are hidden.',
+            'note' => 'Daily summary counts finalized lessons and marks a partial day when a published lesson is still open.',
+            'sections' => [
+                ['title' => 'Daily summary', 'headers' => ['Child', 'Date', 'Finalized lessons', 'Day'], 'rows' => $summary],
+                ['title' => 'Finalized attendance', 'headers' => ['Child', 'Lesson', 'When', 'Attendance'], 'rows' => $attendance],
+                ['title' => 'Released results', 'headers' => ['Child', 'Subject', 'Grade / 20'], 'rows' => $results],
+                ['title' => 'Published timetable', 'headers' => ['When', 'Subject'], 'rows' => $timetable],
+                ['title' => 'Announcements', 'headers' => ['Title', 'Audience', 'Published'], 'rows' => $announcements],
+            ],
+            'forms' => [[
+                'title' => 'Choose a linked child',
+                'action' => route('guardian.family'),
+                'method' => 'get',
+                'submit' => 'Show child',
+                'disabled' => false,
+                'reason' => null,
+                'fields' => [
+                    ['name' => 'child', 'label' => 'Child', 'type' => 'select', 'required' => false, 'options' => $children->mapWithKeys(fn ($row) => [$row->profile_id => $row->profile->person->preferred_name])->all()],
+                    ['name' => 'on', 'label' => 'Summary date', 'type' => 'date', 'required' => false],
+                ],
+            ]],
+        ]);
     }
 
     public function notifications(): View
@@ -459,13 +589,26 @@ class SchoolController extends Controller
 
     public function libraryResources(): View
     {
-        $rows = DigitalResource::query()->with('categories')->orderBy('title')->get()->map(fn (DigitalResource $row) => [
-            $row->title,
+        $rows = DigitalResource::query()->with('categories')->orderBy('title')
+            ->when(request('q'), fn ($query, $search) => $query->where('title', 'like', '%'.$search.'%'))
+            ->get()->map(fn (DigitalResource $row) => [
+            ['label' => $row->title, 'url' => route('library.open', $row)],
             $row->categories->pluck('name')->join(', ') ?: '—',
             ucfirst($row->status),
         ]);
 
         return $this->table('Digital Library Manager', 'Digital library', 'Publication requires a passed ministry check and a passed rights check.', ['Resource', 'Category', 'Verification status'], $rows);
+    }
+
+    public function gates(): View
+    {
+        return $this->table('Super Administrator', 'Go-live gates', 'These gates stay closed until the school records them. The rest of the system stays available.', ['Gate', 'State'], collect([
+            ['Load test: 2,000 sessions, ordinary pages and attendance validation within 2 seconds, alerts within 15 seconds', 'Not run'],
+            ['Availability '.config('sms.availability_target').', recovery point '.config('sms.recovery_point').', recovery time '.config('sms.recovery_time'), 'Target recorded, not measured'],
+            ['Live fingerprint capture', config('sms.fingerprint_authorized') ? 'Authorized' : 'Off until legal authorization, privacy safeguards, and consent are recorded'],
+            ['Official coefficients, payroll, and retention', (config('sms.official_coefficients') && config('sms.official_payroll') && config('sms.official_retention')) ? 'Loaded' : 'Sample tables are not accepted as school policy'],
+            ['AI provider', config('sms.ai_provider') ? 'Connected' : 'Not connected. Manual quizzes still work'],
+        ]));
     }
 
     public function retention(): View
@@ -547,8 +690,13 @@ class SchoolController extends Controller
         if ($publishedOnly) {
             $query->where('status', 'published');
         }
+        if ($search = request('q')) {
+            $query->where('title', 'like', '%'.$search.'%');
+        }
         $rows = $query->get()->map(fn (DigitalResource $row) => [
-            $row->title,
+            ($publishedOnly || $row->status === 'published' || $role === 'Digital Library Manager')
+                ? ['label' => $row->title, 'url' => route('library.open', $row)]
+                : $row->title,
             $row->categories->pluck('name')->join(', ') ?: '—',
             $row->status === 'published' ? 'Available' : ucfirst($row->status),
         ]);
@@ -597,6 +745,7 @@ class SchoolController extends Controller
             'headers' => $headers,
             'rows' => $rows,
             'note' => $note,
+            'forms' => Forms::for(request()->route()?->getName()),
         ]);
     }
 }

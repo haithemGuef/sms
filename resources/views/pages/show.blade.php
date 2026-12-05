@@ -11,6 +11,10 @@
         <p class="mt-4 border-l-4 border-navy bg-panel px-3 py-2">{{ $note }}</p>
     @endif
 
+    @if (! empty($exportUrl))
+        <p class="mt-4"><a class="font-semibold text-navy underline" href="{{ $exportUrl }}">Export this report</a></p>
+    @endif
+
     @if (! empty($workspaces))
         <div class="mt-6 grid gap-3">
             @foreach ($workspaces as $item)
@@ -23,29 +27,16 @@
     @endif
 
     @if (! empty($headers))
-        <div class="mt-6 overflow-x-auto">
-            <table class="w-full border-collapse bg-white text-sm">
-                <thead>
-                    <tr>
-                        @foreach ($headers as $header)
-                            <th class="border-b border-line bg-panel px-3 py-2 text-left">{{ $header }}</th>
-                        @endforeach
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse ($rows as $row)
-                        <tr>
-                            @foreach ($row as $cell)
-                                <td class="border-b border-line px-3 py-2">{{ $cell }}</td>
-                            @endforeach
-                        </tr>
-                    @empty
-                        <tr>
-                            <td class="px-3 py-4 text-muted" colspan="{{ count($headers) }}">No rows yet.</td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
+        @include('pages.table', ['headers' => $headers, 'rows' => $rows])
     @endif
+
+    @foreach ($sections ?? [] as $section)
+        <h3 class="mt-8 text-xl font-semibold">{{ $section['title'] }}</h3>
+        @if (! empty($section['note']))
+            <p class="mt-2 text-muted">{{ $section['note'] }}</p>
+        @endif
+        @include('pages.table', ['headers' => $section['headers'], 'rows' => $section['rows']])
+    @endforeach
+
+    @include('pages.forms')
 @endsection

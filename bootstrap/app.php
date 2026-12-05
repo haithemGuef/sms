@@ -15,6 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'sms.auth' => \App\Http\Middleware\RequireActiveAccount::class,
             'sms.role' => \App\Http\Middleware\RequireSchoolRole::class,
+            'sms.permit' => \App\Http\Middleware\RequirePermission::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -16,9 +16,13 @@ class RequireActiveAccount
             ->find($request->session()->get('account_id'));
 
         if ($account === null || $account->account_status !== 'active') {
+            $ended = $request->session()->has('account_id');
             $request->session()->forget('account_id');
+            $message = $account !== null && $account->account_status !== 'active'
+                ? 'This session has ended.'
+                : ($ended ? 'Your session has ended. Sign in again.' : 'Sign in to continue.');
 
-            return redirect()->route('sign-in');
+            return redirect()->route('sign-in')->with('status', $message);
         }
 
         $request->attributes->set('smsAccount', $account);

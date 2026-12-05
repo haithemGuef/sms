@@ -6,6 +6,9 @@
     <p class="text-xs tracking-wide text-muted uppercase">All account holders</p>
     <h2 class="mt-2 text-3xl font-semibold">Sign in</h2>
     <p class="mt-2 max-w-xl text-muted">Access your school account.</p>
+    @if (session('status'))
+        <p class="mt-4 border-l-4 border-navy bg-panel px-3 py-2">{{ session('status') }}</p>
+    @endif
 
     <form class="mt-6 grid max-w-md gap-4" method="post" action="{{ route('sign-in.store') }}">
         @csrf

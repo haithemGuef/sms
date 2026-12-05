@@ -19,6 +19,9 @@
 /public/hot
 /public/storage
 /storage/*.key
+/storage/app/backups
+/storage/app/library
+/storage/app/retention-archive
 /storage/pail
 /vendor
 _ide_helper.php

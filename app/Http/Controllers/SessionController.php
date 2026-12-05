@@ -45,7 +45,7 @@ class SessionController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect()->route('sign-in');
+        return redirect()->route('sign-in')->with('status', 'You are signed out.');
     }
 
     public function recover(): View
