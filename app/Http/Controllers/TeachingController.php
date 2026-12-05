@@ -225,6 +225,9 @@ class TeachingController extends Controller
 
         $record = AttendanceRecord::query()->with('lesson')->findOrFail($data['record_id']);
         $this->ownLesson($record->scheduled_lesson_id);
+        if ($record->validation_state === 'finalized') {
+            throw ValidationException::withMessages(['form' => 'This record is already finalized. Record a correction to change it.']);
+        }
         $this->guardStatus($record->status, $record->classroom_arrival, $record->lesson_start_snapshot);
 
         Save::run(function () use ($record) {
@@ -280,6 +283,9 @@ class TeachingController extends Controller
         $correction = AttendanceCorrection::query()->where('record_id', $record->record_id)->orderByDesc('changed_at')->first();
         if ($correction === null) {
             throw ValidationException::withMessages(['form' => 'Record a correction reason before validating again.']);
+        }
+        if ($record->finalized_at !== null && strtotime((string) $correction->changed_at) <= strtotime((string) $record->finalized_at)) {
+            throw ValidationException::withMessages(['form' => 'That correction is already part of the finalized record.']);
         }
 
         $arrival = $data['classroom_arrival'] ?: $record->classroom_arrival;

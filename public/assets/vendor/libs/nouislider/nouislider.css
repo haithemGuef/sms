@@ -647,7 +647,7 @@ html:not([dir=rtl]) .noUi-horizontal .noUi-handle {
   background: rgba(67, 89, 113, 0.8) !important;
 }
 .light-style .noUi-secondary .noUi-connect {
-  background: #F4A261 !important;
+  background: #C4A574 !important;
 }
 .light-style .noUi-success .noUi-connect {
   background: #71dd37 !important;
@@ -704,7 +704,7 @@ html:not([dir=rtl]) .noUi-horizontal .noUi-handle {
   background: #7c7db6 !important;
 }
 .dark-style .noUi-secondary .noUi-connect {
-  background: #F4A261 !important;
+  background: #C4A574 !important;
 }
 .dark-style .noUi-success .noUi-connect {
   background: #71dd37 !important;

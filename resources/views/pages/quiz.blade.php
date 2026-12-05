@@ -1,6 +1,6 @@
 @extends('layouts.contentNavbarLayout')
 
-@section('title', $title)
+@section('title', __($title))
 
 @section('content')
     @if ($showKey)
@@ -18,12 +18,12 @@
             $ui = \App\School\Ui::present($forms ?? [], [$questionRows]);
         @endphp
 
-        <x-page-header :title="$title" :role="$role" :lead="$lead" :actions="$ui['pageForms']" />
-        <div class="alert alert-primary" role="alert">AI output stays unpublished until you approve it. A manual quiz can be published by the teacher. Publish stays blocked for an AI quiz that is not approved.</div>
+        <x-page-header :title="$title" :role="$role ?? null" :lead="$lead ?? null" :actions="$ui['pageForms']" />
+        <div class="alert alert-primary" role="alert">{{ __('AI output stays unpublished until you approve it. A manual quiz can be published by the teacher. Publish stays blocked for an AI quiz that is not approved.') }}</div>
         <x-data-table :headers="['Question', 'Options']" :rows="$questionRows" :forms="$ui['rowForms']" />
         <x-modal-forms :forms="$ui['writes']" />
     @else
-        <x-page-header :title="$title" :role="$role" :lead="$lead" />
+        <x-page-header :title="$title" :role="$role ?? null" :lead="$lead ?? null" />
         <form method="post" action="{{ route('student.quiz.attempt', $quiz) }}">
             @csrf
             @foreach ($quiz->questions as $question)
@@ -39,10 +39,10 @@
                     </div>
                 </div>
             @endforeach
-            <button class="btn btn-primary" type="submit">Submit quiz</button>
+            <button class="btn btn-primary" type="submit">{{ __('Submit quiz') }}</button>
         </form>
         @if (! empty($score))
-            <div class="alert alert-success mt-4" role="alert">Released score: {{ $score }} / 20</div>
+            <div class="alert alert-success mt-4" role="alert">{{ __('Released score') }}: {{ $score }} / 20</div>
         @endif
     @endif
 @endsection

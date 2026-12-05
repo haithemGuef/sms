@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AcademicYear;
 use App\Models\Account;
+use App\Models\Student;
 use App\Models\Announcement;
 use App\School\AttendanceDay;
 use App\School\Averages;
@@ -35,11 +37,17 @@ class SchoolController extends Controller
 {
     public function home(): View
     {
+        $yearId = AcademicYear::query()->where('status', 'current')->value('year_id');
+
         return view('pages.show', [
-            'role' => 'Signed in',
-            'title' => $this->account()->person->preferred_name,
-            'lead' => 'Choose a workspace for one of your roles.',
-            'workspaces' => $this->workspaces(),
+            'title' => 'Home',
+            'lead' => $this->account()->person->preferred_name,
+            'stats' => [
+                ['label' => 'Students', 'value' => Student::query()->where('student_status', 'active')->count(), 'icon' => 'bx-group', 'tone' => 'primary'],
+                ['label' => 'Staff', 'value' => SchoolStaff::query()->count(), 'icon' => 'bx-id-card', 'tone' => 'secondary'],
+                ['label' => 'Classes', 'value' => SchoolClass::query()->when($yearId, fn ($query) => $query->where('academic_year_id', $yearId))->count(), 'icon' => 'bx-buildings', 'tone' => 'info'],
+                ['label' => 'Announcements', 'value' => Announcement::query()->where('published', 1)->count(), 'icon' => 'bx-megaphone', 'tone' => 'warning'],
+            ],
         ]);
     }
 
@@ -336,26 +344,47 @@ class SchoolController extends Controller
     public function teacherAttendance(): View
     {
         $ids = $this->assignmentIds();
-        $rows = AttendanceRecord::query()->with(['student.profile.person', 'lesson.assignment.subject', 'corrections'])
+        $rows = AttendanceRecord::query()->with(['student.profile.person', 'lesson.assignment.subject', 'lesson.assignment.schoolClass', 'corrections'])
             ->whereHas('lesson', fn ($query) => $query->whereIn('assignment_id', $ids))
             ->orderBy('lesson_start_snapshot')
             ->get()->map(function (AttendanceRecord $row) {
                 $arrival = $row->classroom_arrival ? str_replace(' ', 'T', substr((string) $row->classroom_arrival, 0, 16)) : null;
+                $lesson = $row->lesson;
+                $lessonLabel = substr((string) $lesson->starts_at, 0, 16).' · '.$lesson->assignment->subject->name.' · '.$lesson->assignment->schoolClass->class_name;
+                $latest = $row->corrections->sortByDesc('changed_at')->first();
+                $pending = $latest !== null && ($row->finalized_at === null || strtotime((string) $latest->changed_at) > strtotime((string) $row->finalized_at));
+                $bind = [
+                    'record_id' => $row->record_id,
+                    'scheduled_lesson_id' => $row->scheduled_lesson_id,
+                    'student_id' => $row->student_id,
+                    'status' => $row->status,
+                    'summary_student' => $row->student->profile->person->preferred_name,
+                    'summary_lesson' => $lesson->assignment->subject->name.' · '.$lesson->assignment->schoolClass->class_name,
+                    'summary_when' => substr((string) $lesson->starts_at, 0, 16),
+                    'summary_status' => __(ucfirst($row->status)),
+                    'summary_proposed' => $pending ? __(ucfirst($latest->revised_status)) : null,
+                    'classroom_arrival' => $arrival,
+                ];
+                if ($row->validation_state !== 'finalized') {
+                    $bind['draft_id'] = $row->record_id;
+                } else {
+                    $bind['finalized_id'] = $row->record_id;
+                    if ($pending) {
+                        $bind['pending_id'] = $row->record_id;
+                    }
+                }
 
                 return $this->line([
                     $row->student->profile->person->preferred_name,
-                    $row->lesson->assignment->subject->name,
-                    $row->classroom_arrival,
+                    $lessonLabel,
+                    $row->classroom_arrival ? substr((string) $row->classroom_arrival, 0, 19) : '—',
                     ucfirst($row->status),
                     ucfirst($row->validation_state),
-                    $row->corrections->isEmpty() ? '—' : 'Correction not re-finalized',
-                ], [
-                    'record_id' => $row->record_id,
-                    'classroom_arrival' => $arrival,
-                ]);
+                    $pending ? 'Proposed '.ucfirst($latest->revised_status) : '—',
+                ], $bind);
             });
 
-        return $this->table('Teacher', 'Lesson attendance', 'School entry is preliminary. The saved lesson start decides lateness.', ['Student', 'Lesson', 'Classroom arrival', 'Status', 'State', 'Correction'], $rows);
+        return $this->table('Teacher', 'Lesson attendance', 'Save a draft, then validate it. A finalized record stays as it is until a correction is validated again.', ['Student', 'Lesson', 'Classroom arrival', 'Status', 'State', 'Open correction'], $rows);
     }
 
     public function teacherLearning(): View

@@ -3,7 +3,7 @@
 @if (count($forms))
     <div class="card mb-4">
         <div class="card-header border-bottom">
-            <h5 class="card-title mb-0">Filters</h5>
+            <h5 class="card-title mb-0">{{ __('Filters') }}</h5>
         </div>
         <div class="card-body pt-4">
             @foreach ($forms as $form)
@@ -14,7 +14,7 @@
                         </div>
                     @endforeach
                     <div class="col-md-auto">
-                        <button class="btn btn-primary" type="submit">{{ $form['submit'] }}</button>
+                        <button class="btn btn-primary" type="submit">{{ __($form['submit']) }}</button>
                     </div>
                 </form>
             @endforeach

@@ -13,6 +13,7 @@ use App\Models\SchoolBudget;
 use App\Models\StudentFee;
 use App\Models\StudentPayment;
 use App\School\Auditor;
+use App\School\Forms;
 use App\School\Save;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -239,7 +240,11 @@ class FinanceController extends Controller
     {
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
-            'audience' => ['required', 'string', 'max:255'],
+            'audience' => ['required', 'string', function (string $attribute, mixed $value, \Closure $fail) {
+                if (! is_string($value) || ! Forms::allowedAudience($value)) {
+                    $fail('Choose an authorized audience.');
+                }
+            }],
             'body' => ['required', 'string'],
             'publish' => ['nullable', 'boolean'],
         ]);

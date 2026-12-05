@@ -1,6 +1,6 @@
 @php
     $name = $account->person->preferred_name ?? 'Account';
-    $roles = $account->roles->pluck('role_name')->join(' · ');
+    $roles = $account->roles->pluck('role_name')->map(fn ($role) => __($role))->join(' · ');
     $initials = collect(preg_split('/\s+/', trim($name)) ?: [])->filter()->take(2)->map(fn ($part) => mb_strtoupper(mb_substr($part, 0, 1)))->join('');
     $sections = \App\School\Navigation::sections($account);
 @endphp
@@ -14,7 +14,7 @@
         <div class="navbar-nav align-items-center">
             <div class="nav-item d-flex align-items-center">
                 <i class="bx bx-search bx-sm"></i>
-                <input id="menu-search" class="form-control border-0 shadow-none" type="search" placeholder="Search pages" aria-label="Search pages">
+                <input id="menu-search" class="form-control border-0 shadow-none" type="search" placeholder="{{ __('Search pages') }}" aria-label="{{ __('Search pages') }}">
             </div>
         </div>
         <ul class="navbar-nav flex-row align-items-center ms-auto">
@@ -24,9 +24,9 @@
                         <i class="bx bx-sm"></i>
                     </a>
                     <ul class="dropdown-menu dropdown-menu-end dropdown-styles">
-                        <li><a class="dropdown-item" href="javascript:void(0);" data-theme="light"><span class="align-middle"><i class="bx bx-sun me-2"></i>Light</span></a></li>
-                        <li><a class="dropdown-item" href="javascript:void(0);" data-theme="dark"><span class="align-middle"><i class="bx bx-moon me-2"></i>Dark</span></a></li>
-                        <li><a class="dropdown-item" href="javascript:void(0);" data-theme="system"><span class="align-middle"><i class="bx bx-desktop me-2"></i>System</span></a></li>
+                        <li><a class="dropdown-item" href="javascript:void(0);" data-theme="light"><span class="align-middle"><i class="bx bx-sun me-2"></i>{{ __('Light') }}</span></a></li>
+                        <li><a class="dropdown-item" href="javascript:void(0);" data-theme="dark"><span class="align-middle"><i class="bx bx-moon me-2"></i>{{ __('Dark') }}</span></a></li>
+                        <li><a class="dropdown-item" href="javascript:void(0);" data-theme="system"><span class="align-middle"><i class="bx bx-desktop me-2"></i>{{ __('System') }}</span></a></li>
                     </ul>
                 </li>
             @endif
@@ -37,7 +37,7 @@
                 <div class="dropdown-menu dropdown-menu-end py-0">
                     <div class="dropdown-menu-header border-bottom">
                         <div class="dropdown-header d-flex align-items-center py-3">
-                            <h5 class="text-body mb-0 me-auto">Shortcuts</h5>
+                            <h5 class="text-body mb-0 me-auto">{{ __('Shortcuts') }}</h5>
                         </div>
                     </div>
                     <div class="dropdown-shortcuts-list scrollable-container">
@@ -48,14 +48,17 @@
                                         <span class="dropdown-shortcuts-icon bg-label-secondary rounded-circle mb-2">
                                             <i class="bx {{ $link['icon'] }} fs-4"></i>
                                         </span>
-                                        <a href="{{ route($link['route']) }}" class="stretched-link">{{ $link['label'] }}</a>
-                                        <small class="text-muted mb-0">{{ $section['title'] }}</small>
+                                        <a href="{{ route($link['route']) }}" class="stretched-link">{{ __($link['label']) }}</a>
+                                        <small class="text-muted mb-0">{{ __($section['title']) }}</small>
                                     </div>
                                 @endforeach
                             </div>
                         @endforeach
                     </div>
                 </div>
+            </li>
+            <li class="nav-item me-2 me-xl-0">
+                <x-language-switch />
             </li>
             <li class="nav-item navbar-dropdown dropdown-user dropdown">
                 <a class="nav-link dropdown-toggle hide-arrow" href="javascript:void(0);" data-bs-toggle="dropdown">
@@ -85,7 +88,7 @@
                             @csrf
                             <button class="dropdown-item text-danger" type="submit">
                                 <i class="bx bx-power-off me-2"></i>
-                                <span class="align-middle">Sign out</span>
+                                <span class="align-middle">{{ __('Sign out') }}</span>
                             </button>
                         </form>
                     </li>

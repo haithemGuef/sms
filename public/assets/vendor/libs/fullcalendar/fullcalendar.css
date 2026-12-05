@@ -168,23 +168,23 @@
 }
 .light-style .fc-event-primary:not(.fc-list-event) {
   background-color: #dbe0dd !important;
-  color: #1F3D2B !important;
+  color: #1B3348 !important;
 }
 .light-style .fc-event-primary:not(.fc-list-event) {
-  border-color: rgba(31, 61, 43, 0.15);
+  border-color: rgba(27, 51, 72, 0.15);
 }
 .light-style .fc-event-primary.fc-list-event .fc-list-event-dot {
-  border-color: #1F3D2B !important;
+  border-color: #1B3348 !important;
 }
 .light-style .fc-event-secondary:not(.fc-list-event) {
   background-color: #fdf0e6 !important;
-  color: #F4A261 !important;
+  color: #C4A574 !important;
 }
 .light-style .fc-event-secondary:not(.fc-list-event) {
-  border-color: rgba(244, 162, 97, 0.15);
+  border-color: rgba(196, 165, 116, 0.15);
 }
 .light-style .fc-event-secondary.fc-list-event .fc-list-event-dot {
-  border-color: #F4A261 !important;
+  border-color: #C4A574 !important;
 }
 .light-style .fc-event-success:not(.fc-list-event) {
   background-color: #e8fadf !important;
@@ -325,25 +325,25 @@
 }
 .dark-style .fc-event-primary:not(.fc-list-event) {
   background-color: #292f3d !important;
-  color: #1F3D2B !important;
+  color: #1B3348 !important;
 }
 .dark-style .fc-event-primary:not(.fc-list-event) {
-  border-color: rgba(31, 61, 43, 0.15);
+  border-color: rgba(27, 51, 72, 0.15);
   box-shadow: none;
 }
 .dark-style .fc-event-primary.fc-list-event .fc-list-event-dot {
-  border-color: #1F3D2B !important;
+  border-color: #1B3348 !important;
 }
 .dark-style .fc-event-secondary:not(.fc-list-event) {
   background-color: #4b3f45 !important;
-  color: #F4A261 !important;
+  color: #C4A574 !important;
 }
 .dark-style .fc-event-secondary:not(.fc-list-event) {
-  border-color: rgba(244, 162, 97, 0.15);
+  border-color: rgba(196, 165, 116, 0.15);
   box-shadow: none;
 }
 .dark-style .fc-event-secondary.fc-list-event .fc-list-event-dot {
-  border-color: #F4A261 !important;
+  border-color: #C4A574 !important;
 }
 .dark-style .fc-event-success:not(.fc-list-event) {
   background-color: #36483f !important;

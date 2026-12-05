@@ -10,6 +10,13 @@ use App\Http\Controllers\SessionController;
 use App\Http\Controllers\TeachingController;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/locale/{locale}', function (string $locale) {
+    abort_unless(in_array($locale, ['en', 'ar'], true), 404);
+    session(['locale' => $locale]);
+
+    return redirect()->back(fallback: route('sign-in'));
+})->name('locale');
+
 Route::get('/', [SessionController::class, 'create'])->name('sign-in');
 Route::post('/sign-in', [SessionController::class, 'store'])->name('sign-in.store');
 Route::get('/account-recovery', [SessionController::class, 'recover'])->name('recover');

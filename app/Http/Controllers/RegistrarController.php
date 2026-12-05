@@ -103,7 +103,7 @@ class RegistrarController extends Controller
             'login_name' => ['required', 'email', 'max:255'],
             'password' => ['required', 'string', 'min:8'],
             'profile_kind' => ['required', 'in:teacher,principal,administrative_staff,financial_staff,library_manager'],
-            'employment_status' => ['required', 'string', 'max:32'],
+            'employment_status' => ['required', Rule::in(['active', 'inactive'])],
             'teaching' => ['nullable', 'boolean'],
         ]);
 
@@ -131,7 +131,7 @@ class RegistrarController extends Controller
         $data = $request->validate([
             'profile_id' => ['required', 'exists:school_staff,profile_id'],
             'preferred_name' => ['required', 'string', 'max:255'],
-            'employment_status' => ['required', 'string', 'max:32'],
+            'employment_status' => ['required', Rule::in(['active', 'inactive'])],
             'teaching_status' => ['nullable', 'in:active,inactive'],
         ]);
 
@@ -287,7 +287,7 @@ class RegistrarController extends Controller
             'student_id' => ['required', 'exists:student,profile_id'],
             'occurred_at' => ['required', 'string'],
             'source' => ['required', Rule::in(['manual', 'fingerprint'])],
-            'matching_outcome' => ['required', 'string', 'max:128'],
+            'matching_outcome' => ['required', Rule::in(['manual', 'matched', 'unmatched'])],
         ]);
 
         if ($data['source'] === 'fingerprint') {

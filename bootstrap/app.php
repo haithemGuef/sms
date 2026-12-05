@@ -12,6 +12,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->web(append: [
+            \App\Http\Middleware\SetLocale::class,
+        ]);
         $middleware->alias([
             'sms.auth' => \App\Http\Middleware\RequireActiveAccount::class,
             'sms.role' => \App\Http\Middleware\RequireSchoolRole::class,

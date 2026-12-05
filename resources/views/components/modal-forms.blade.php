@@ -11,20 +11,20 @@
                 <form method="post" action="{{ $form['action'] }}" @if ($hasFile) enctype="multipart/form-data" @endif>
                     @csrf
                     <div class="modal-header">
-                        <h5 class="modal-title" id="{{ $id }}-title">{{ $form['title'] }}</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        <h5 class="modal-title" id="{{ $id }}-title">{{ __($form['title']) }}</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ __('Close') }}"></button>
                     </div>
                     <div class="modal-body">
                         @foreach ($form['fields'] as $field)
                             <x-field :field="$field" :disabled="! empty($form['disabled'])" />
                         @endforeach
                         @if (! empty($form['reason']))
-                            <p class="text-muted mb-0">{{ $form['reason'] }}</p>
+                            <p class="text-muted mb-0">{{ __($form['reason']) }}</p>
                         @endif
                     </div>
                     <div class="modal-footer">
-                        <button class="btn btn-label-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
-                        <button class="btn btn-primary" type="submit" @disabled(! empty($form['disabled']))>{{ $form['submit'] }}</button>
+                        <button class="btn btn-label-secondary" type="button" data-bs-dismiss="modal">{{ __('Cancel') }}</button>
+                        <button class="btn btn-primary" type="submit" @disabled(! empty($form['disabled']))>{{ __($form['submit']) }}</button>
                     </div>
                 </form>
             </div>

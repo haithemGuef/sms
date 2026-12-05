@@ -543,11 +543,11 @@ html[class] .bootstrap-select.form-select {
   color: #697a8d;
 }
 .light-style .bootstrap-select .dropdown-menu .bs-actionsbox .actions-btn {
-  background-color: rgba(244, 162, 97, 0.16);
-  color: #F4A261;
+  background-color: rgba(196, 165, 116, 0.16);
+  color: #C4A574;
 }
 .light-style .bootstrap-select .dropdown-menu .bs-actionsbox .actions-btn:hover {
-  background-color: #F4A261;
+  background-color: #C4A574;
   color: #fff;
 }
 .light-style .bootstrap-select.disabled {
@@ -575,12 +575,12 @@ html[class] .bootstrap-select.form-select {
   color: #a3a4cc;
 }
 .dark-style .bootstrap-select .dropdown-menu .bs-actionsbox .actions-btn {
-  background-color: rgba(244, 162, 97, 0.16);
-  color: #F4A261;
+  background-color: rgba(196, 165, 116, 0.16);
+  color: #C4A574;
   border-color: transparent;
 }
 .dark-style .bootstrap-select .dropdown-menu .bs-actionsbox .actions-btn:hover {
-  background-color: #F4A261;
+  background-color: #C4A574;
   color: #fff;
 }
 .dark-style .bootstrap-select.disabled {

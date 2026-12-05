@@ -21,9 +21,15 @@
             columnDefs: hasActions ? [{ targets: -1, orderable: false, searchable: false }] : [],
             language: {
                 search: '',
-                searchPlaceholder: 'Search',
+                searchPlaceholder: @json(__('Search')),
                 lengthMenu: '_MENU_',
-                emptyTable: 'No rows yet.'
+                emptyTable: @json(__('No rows yet.')),
+                info: @json(__('Showing _START_ to _END_ of _TOTAL_')),
+                infoEmpty: @json(__('Showing 0 to 0 of 0')),
+                paginate: {
+                    previous: @json(__('Previous')),
+                    next: @json(__('Next'))
+                }
             }
         });
     });
@@ -35,6 +41,15 @@
             return;
         }
         form.reset();
+        form.querySelectorAll('[data-fill-text]').forEach((node) => {
+            const value = (fill || {})[node.dataset.fillText];
+            const row = node.closest('[data-summary-row]');
+            const shown = value !== undefined && value !== null && value !== '';
+            node.textContent = shown ? value : '—';
+            if (row && node.dataset.fillText === 'summary_proposed') {
+                row.classList.toggle('d-none', !shown);
+            }
+        });
         Object.entries(fill || {}).forEach(([name, value]) => {
             const field = form.querySelector(`[name="${CSS.escape(name)}"]`);
             if (!field || field.type === 'file') {
@@ -52,7 +67,14 @@
     document.addEventListener('click', (event) => {
         const opener = event.target.closest('[data-open-modal]');
         if (opener) {
-            const fill = opener.dataset.fill ? JSON.parse(opener.dataset.fill) : {};
+            let fill = {};
+            if (opener.dataset.fill) {
+                try {
+                    fill = JSON.parse(opener.dataset.fill);
+                } catch (error) {
+                    fill = {};
+                }
+            }
             openSchoolModal(opener.dataset.openModal, fill);
             return;
         }

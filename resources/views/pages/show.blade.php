@@ -1,6 +1,6 @@
 @extends('layouts.contentNavbarLayout')
 
-@section('title', $title)
+@section('title', __($title))
 
 @section('content')
     @php
@@ -13,12 +13,16 @@
 
     <x-page-header
         :title="$title"
-        :role="$role"
+        :role="$role ?? null"
         :lead="$lead"
         :note="$note ?? null"
         :export-url="$exportUrl ?? null"
         :actions="$ui['pageForms']"
     />
+
+    @if (! empty($stats))
+        <x-stat-cards :stats="$stats" />
+    @endif
 
     @if (! empty($workspaces))
         <x-workspace-cards :items="$workspaces" />

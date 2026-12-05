@@ -51,7 +51,7 @@ class Helpers
         }
 
         $themeVal = $_COOKIE['theme'] ?? $data['myTheme'];
-        $directionVal = isset($_COOKIE['direction']) && $_COOKIE['direction'] === 'true' ? 'rtl' : 'ltr';
+        $directionVal = app()->getLocale() === 'ar' ? 'rtl' : 'ltr';
 
         $layoutClasses = [
             'layout' => $data['myLayout'],
@@ -61,7 +61,7 @@ class Helpers
             'styleOpt' => $data['myStyle'],
             'styleOptVal' => $styleUpdatedVal,
             'rtlSupport' => '/rtl',
-            'rtlMode' => 'ltr',
+            'rtlMode' => $directionVal,
             'textDirection' => $directionVal,
             'menuCollapsed' => $data['menuCollapsed'] ? 'layout-menu-collapsed' : '',
             'hasCustomizer' => (bool) $data['hasCustomizer'],

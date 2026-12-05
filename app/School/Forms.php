@@ -6,7 +6,6 @@ use App\Models\AcademicResultRelease;
 use App\Models\Account;
 use App\Models\Assessment;
 use App\Models\Assignment;
-use App\Models\AttendanceRecord;
 use App\Models\DataRetentionRule;
 use App\Models\DigitalResource;
 use App\Models\Enrollment;
@@ -131,7 +130,7 @@ class Forms
         return [
             self::form('Announcement', route('announcements.store'), 'Save announcement', [
                 self::field('title', 'Title'),
-                self::field('audience', 'Audience'),
+                self::select('audience', 'Audience', self::audiences()),
                 self::field('body', 'Body', 'textarea'),
                 self::field('publish', 'Publish now', 'checkbox', false),
             ]),
@@ -185,13 +184,13 @@ class Forms
                     'financial_staff' => 'Financial staff',
                     'library_manager' => 'Library manager',
                 ]),
-                self::field('employment_status', 'Employment status'),
+                self::select('employment_status', 'Employment status', ['active' => 'Active', 'inactive' => 'Inactive']),
                 self::field('teaching', 'Teaching staff', 'checkbox', false),
             ]),
             self::bound(self::form('Edit staff', route('admin.staff.update'), 'Save', [
                 self::select('profile_id', 'Staff', $staff),
                 self::field('preferred_name', 'Name'),
-                self::field('employment_status', 'Employment status'),
+                self::select('employment_status', 'Employment status', ['active' => 'Active', 'inactive' => 'Inactive']),
                 self::select('teaching_status', 'Teaching status', ['' => 'Unchanged', 'active' => 'Active', 'inactive' => 'Inactive'], false),
             ]), 'profile_id', 'Edit'),
         ];
@@ -283,7 +282,11 @@ class Forms
                 self::select('student_id', 'Student', self::studentsList()),
                 self::field('occurred_at', 'Time', 'datetime-local'),
                 self::select('source', 'Source', $fingerprint ? ['manual' => 'Manual', 'fingerprint' => 'Fingerprint'] : ['manual' => 'Manual']),
-                self::field('matching_outcome', 'Outcome'),
+                self::select('matching_outcome', 'Outcome', [
+                    'manual' => 'Manual identification',
+                    'matched' => 'Identified',
+                    'unmatched' => 'Not identified',
+                ]),
             ]),
         ];
     }
@@ -402,34 +405,44 @@ class Forms
     private static function teacherAttendance(): array
     {
         $ids = self::assignmentIds();
-        $lessons = ScheduledLesson::query()->with('assignment.subject')->whereIn('assignment_id', $ids)->orderBy('starts_at')->get()
-            ->mapWithKeys(fn (ScheduledLesson $row) => [$row->lesson_id => $row->starts_at.' · '.$row->assignment->subject->name]);
+        $lessons = ScheduledLesson::query()->with('assignment.subject', 'assignment.schoolClass')->whereIn('assignment_id', $ids)->orderBy('starts_at')->get()
+            ->mapWithKeys(fn (ScheduledLesson $row) => [$row->lesson_id => substr((string) $row->starts_at, 0, 16).' · '.$row->assignment->subject->name.' · '.$row->assignment->schoolClass->class_name]);
         $classIds = TeachingAssignment::query()->whereIn('assignment_id', $ids)->pluck('class_id');
         $students = Student::query()->with('profile.person')
             ->whereIn('profile_id', Enrollment::query()->where('status', 'active')->whereIn('class_id', $classIds)->pluck('student_id'))
             ->get()->mapWithKeys(fn (Student $row) => [$row->profile_id => $row->profile->person->preferred_name]);
-        $records = AttendanceRecord::query()->with('student.profile.person')->whereHas('lesson', fn ($query) => $query->whereIn('assignment_id', $ids))->get()
-            ->mapWithKeys(fn (AttendanceRecord $row) => [$row->record_id => $row->student->profile->person->preferred_name.' · '.$row->status.' · '.$row->validation_state]);
+
+        $statuses = ['present' => 'Present', 'absent' => 'Absent', 'late' => 'Late'];
 
         return [
             self::form('Record lesson attendance', route('teacher.attendance.store'), 'Save draft', [
                 self::select('scheduled_lesson_id', 'Lesson', $lessons),
                 self::select('student_id', 'Student', $students),
-                self::select('status', 'Status', ['present' => 'Present', 'absent' => 'Absent', 'late' => 'Late']),
+                self::select('status', 'Status', $statuses),
                 self::field('classroom_arrival', 'Classroom arrival', 'datetime-local', false),
             ]),
-            self::bound(self::form('Validate and finalize', route('teacher.attendance.validate'), 'Validate', [
-                self::select('record_id', 'Draft record', $records),
-            ]), 'record_id', 'Validate'),
-            self::bound(self::form('Correction', route('teacher.attendance.correct'), 'Save correction', [
-                self::select('record_id', 'Finalized record', $records),
-                self::select('revised_status', 'Revised status', ['present' => 'Present', 'absent' => 'Absent', 'late' => 'Late']),
-                self::field('reason', 'Reason'),
-            ]), 'record_id', 'Correct'),
-            self::bound(self::form('Validate the correction', route('teacher.attendance.apply'), 'Validate again', [
-                self::select('record_id', 'Record', $records),
+            self::bound(self::form('Edit draft', route('teacher.attendance.store'), 'Save draft', [
+                self::field('summary', 'Record', 'summary', false),
+                self::field('scheduled_lesson_id', 'Lesson', 'hidden'),
+                self::field('student_id', 'Student', 'hidden'),
+                self::select('status', 'Status', $statuses),
                 self::field('classroom_arrival', 'Classroom arrival', 'datetime-local', false),
-            ]), 'record_id', 'Apply'),
+            ]), 'draft_id', 'Edit draft'),
+            self::bound(self::form('Validate and finalize', route('teacher.attendance.validate'), 'Validate', [
+                self::field('summary', 'Record', 'summary', false),
+                self::field('record_id', 'Record', 'hidden'),
+            ], 'post', false, 'Validation makes this the official lesson attendance.'), 'draft_id', 'Validate'),
+            self::bound(self::form('Correction', route('teacher.attendance.correct'), 'Save correction', [
+                self::field('summary', 'Record', 'summary', false),
+                self::field('record_id', 'Record', 'hidden'),
+                self::select('revised_status', 'Revised status', $statuses),
+                self::field('reason', 'Reason'),
+            ], 'post', false, 'The official status stays unchanged until this correction is validated.'), 'finalized_id', 'Correct'),
+            self::bound(self::form('Validate the correction', route('teacher.attendance.apply'), 'Validate again', [
+                self::field('summary', 'Record', 'summary', false),
+                self::field('record_id', 'Record', 'hidden'),
+                self::field('classroom_arrival', 'Classroom arrival', 'datetime-local', false),
+            ], 'post', false, 'Present cannot be after the saved lesson start. Late must be strictly after it.'), 'pending_id', 'Apply correction'),
         ];
     }
 
@@ -544,7 +557,7 @@ class Forms
             self::form('Upload draft', route('library.resources.store'), 'Upload', [
                 self::field('title', 'Title'),
                 self::field('file', 'File', 'file'),
-                self::field('visibility', 'Visibility'),
+                self::select('visibility', 'Visibility', self::audiences()),
                 self::field('rights_metadata', 'Rights metadata', 'textarea', false),
                 self::select('category_id', 'Category', ResourceCategory::query()->pluck('name', 'category_id'), false),
             ]),
@@ -570,6 +583,27 @@ class Forms
         return [
             self::form('Search', route($route), 'Search', [self::field('q', 'Title', 'text', false)], 'get'),
         ];
+    }
+
+    public static function allowedAudience(string $value): bool
+    {
+        return array_key_exists($value, self::audiences());
+    }
+
+    private static function audiences(): array
+    {
+        $groups = [
+            'school' => 'Whole school',
+            'teachers' => 'Teachers',
+            'students' => 'Students',
+            'guardians' => 'Parents and guardians',
+            'staff' => 'Staff',
+        ];
+        foreach (self::classes() as $id => $label) {
+            $groups['class:'.$id] = $label;
+        }
+
+        return $groups;
     }
 
     private static function studentsList()

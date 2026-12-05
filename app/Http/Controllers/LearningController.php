@@ -16,6 +16,7 @@ use App\Models\ResourceRightsCheck;
 use App\Models\StudentSubmission;
 use App\Models\TeachingAssignment;
 use App\School\Auditor;
+use App\School\Forms;
 use App\School\Save;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +31,11 @@ class LearningController extends Controller
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'file' => ['required', 'file', 'max:20480'],
-            'visibility' => ['required', 'string', 'max:128'],
+            'visibility' => ['required', 'string', function (string $attribute, mixed $value, \Closure $fail) {
+                if (! is_string($value) || ! Forms::allowedAudience($value)) {
+                    $fail('Choose an authorized audience.');
+                }
+            }],
             'rights_metadata' => ['nullable', 'string'],
             'category_id' => ['nullable', 'exists:resource_category,category_id'],
         ]);

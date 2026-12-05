@@ -1579,8 +1579,8 @@ body.swal2-toast-shown .swal2-container.swal2-bottom-end, body.swal2-toast-shown
   background-color: #71dd37;
 }
 .light-style .swal2-popup .swal2-icon.swal2-question {
-  border-color: rgba(244, 162, 97, 0.4);
-  color: #F4A261;
+  border-color: rgba(196, 165, 116, 0.4);
+  color: #C4A574;
 }
 .light-style .swal2-popup .swal2-icon.swal2-info {
   border-color: rgba(3, 195, 236, 0.4);
@@ -1657,8 +1657,8 @@ body.swal2-toast-shown .swal2-container.swal2-bottom-end, body.swal2-toast-shown
   background-color: #71dd37;
 }
 .dark-style .swal2-popup .swal2-icon.swal2-question {
-  border-color: rgba(244, 162, 97, 0.4);
-  color: #F4A261;
+  border-color: rgba(196, 165, 116, 0.4);
+  color: #C4A574;
 }
 .dark-style .swal2-popup .swal2-icon.swal2-info {
   border-color: rgba(3, 195, 236, 0.4);

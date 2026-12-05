@@ -121,3 +121,53 @@ h1,
 .select2-container--default.select2-container--focus .select2-selection, .select2-container--default.select2-container--open .select2-selection {
   border-width: 2px !important;
 }
+
+.authentication-wrapper .app-brand-text {
+  white-space: normal;
+  font-size: 1.05rem;
+  line-height: 1.25;
+}
+
+.template-customizer-open-btn,
+#template-customizer {
+  display: none !important;
+}
+
+html[dir="rtl"] body {
+  font-family: "Cairo", "Public Sans", sans-serif;
+}
+
+#layout-menu .app-brand.demo {
+  height: auto;
+  min-height: 4.5rem;
+}
+
+#layout-menu .app-brand-link {
+  align-items: center;
+  max-width: calc(100% - 2.5rem);
+}
+
+#layout-menu .app-brand-text {
+  white-space: normal;
+  line-height: 1.2;
+  font-size: 0.92rem;
+}
+
+#layout-menu .app-brand-role {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #C4A574;
+}
+
+.sms-datatable,
+.sms-datatable th,
+.sms-datatable td {
+  border-left: 0 !important;
+  border-right: 0 !important;
+}
+
+.card-datatable .dropdown-menu {
+  z-index: 1080;
+}

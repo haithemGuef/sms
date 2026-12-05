@@ -1,21 +1,39 @@
 @props(['field', 'disabled' => false, 'compact' => false])
 @php $fieldId = 'field-'.$field['name'].'-'.substr(uniqid(), -8); @endphp
 
-@if ($field['type'] === 'checkbox')
+@if ($field['type'] === 'hidden')
+    <input type="hidden" name="{{ $field['name'] }}" value="{{ old($field['name']) }}">
+@elseif ($field['type'] === 'summary')
+    <div class="border rounded p-3 mb-3">
+        <div class="row g-3">
+            @foreach (['summary_student' => 'Student', 'summary_lesson' => 'Lesson', 'summary_when' => 'When', 'summary_status' => 'Status', 'summary_proposed' => 'Proposed status'] as $name => $label)
+                <div class="col-sm-6 {{ $name === 'summary_proposed' ? 'd-none' : '' }}" data-summary-row="{{ $name }}">
+                    <small class="text-muted d-block">{{ __($label) }}</small>
+                    <div class="fw-medium" data-fill-text="{{ $name }}">—</div>
+                </div>
+            @endforeach
+        </div>
+    </div>
+@elseif ($field['type'] === 'static')
+    <div class="mb-3">
+        <label class="form-label" for="{{ $fieldId }}">{{ __($field['label']) }}</label>
+        <input class="form-control" id="{{ $fieldId }}" name="{{ $field['name'] }}" value="{{ old($field['name']) }}" readonly>
+    </div>
+@elseif ($field['type'] === 'checkbox')
     <div class="form-check {{ $compact ? '' : 'mb-3' }}">
         <input class="form-check-input" id="{{ $fieldId }}" name="{{ $field['name'] }}" type="checkbox" value="1" @checked(old($field['name'])) @disabled($disabled)>
-        <label class="form-check-label" for="{{ $fieldId }}">{{ $field['label'] }}</label>
+        <label class="form-check-label" for="{{ $fieldId }}">{{ __($field['label']) }}</label>
     </div>
 @else
     <div class="{{ $compact ? 'flex-grow-1' : 'mb-3' }}">
-        <label class="form-label" for="{{ $fieldId }}">{{ $field['label'] }}</label>
+        <label class="form-label" for="{{ $fieldId }}">{{ __($field['label']) }}</label>
         @if ($field['type'] === 'select')
             <select class="form-select" id="{{ $fieldId }}" name="{{ $field['name'] }}" @required($field['required'] && ! $disabled) @disabled($disabled)>
                 @unless ($field['required'])
-                    <option value="">Select</option>
+                    <option value="">{{ __('Select') }}</option>
                 @endunless
                 @foreach ($field['options'] as $value => $label)
-                    <option value="{{ $value }}" @selected((string) old($field['name'], request($field['name'])) === (string) $value)>{{ $label }}</option>
+                    <option value="{{ $value }}" @selected((string) old($field['name'], request($field['name'])) === (string) $value)>{{ __($label) }}</option>
                 @endforeach
             </select>
         @elseif ($field['type'] === 'textarea')
