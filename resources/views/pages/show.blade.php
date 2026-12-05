@@ -1,42 +1,44 @@
-@extends('layouts.sms')
+@extends('layouts.app')
 
 @section('title', $title)
 
 @section('content')
-    <p class="text-xs tracking-wide text-muted uppercase">{{ $role }}</p>
-    <h2 class="mt-2 text-3xl font-semibold">{{ $title }}</h2>
-    <p class="mt-2 max-w-2xl text-muted">{{ $lead }}</p>
+    @php
+        $sources = collect([$rows ?? []]);
+        foreach ($sections ?? [] as $section) {
+            $sources->push($section['rows'] ?? []);
+        }
+        $ui = \App\School\Ui::present($forms ?? [], $sources);
+    @endphp
 
-    @if (! empty($note))
-        <p class="mt-4 border-l-4 border-navy bg-panel px-3 py-2">{{ $note }}</p>
-    @endif
-
-    @if (! empty($exportUrl))
-        <p class="mt-4"><a class="font-semibold text-navy underline" href="{{ $exportUrl }}">Export this report</a></p>
-    @endif
+    <x-page-header
+        :title="$title"
+        :role="$role"
+        :lead="$lead"
+        :note="$note ?? null"
+        :export-url="$exportUrl ?? null"
+        :actions="$ui['pageForms']"
+    />
 
     @if (! empty($workspaces))
-        <div class="mt-6 grid gap-3">
-            @foreach ($workspaces as $item)
-                <a class="flex items-center justify-between rounded border border-line bg-white px-4 py-3 font-semibold" href="{{ $item['url'] }}">
-                    {{ $item['label'] }}
-                    <span class="text-sm font-normal text-navy">Open</span>
-                </a>
-            @endforeach
-        </div>
+        <x-workspace-cards :items="$workspaces" />
     @endif
 
+    <x-filter-bar :forms="$ui['filters']" />
+
     @if (! empty($headers))
-        @include('pages.table', ['headers' => $headers, 'rows' => $rows])
+        <x-data-table :headers="$headers" :rows="$rows" :forms="\App\School\Ui::present($forms ?? [], [$rows ?? []])['rowForms']" />
     @endif
 
     @foreach ($sections ?? [] as $section)
-        <h3 class="mt-8 text-xl font-semibold">{{ $section['title'] }}</h3>
-        @if (! empty($section['note']))
-            <p class="mt-2 text-muted">{{ $section['note'] }}</p>
-        @endif
-        @include('pages.table', ['headers' => $section['headers'], 'rows' => $section['rows']])
+        <x-data-table
+            :title="$section['title']"
+            :note="$section['note'] ?? null"
+            :headers="$section['headers']"
+            :rows="$section['rows']"
+            :forms="\App\School\Ui::present($forms ?? [], [$section['rows'] ?? []])['rowForms']"
+        />
     @endforeach
 
-    @include('pages.forms')
+    <x-modal-forms :forms="$ui['writes']" />
 @endsection

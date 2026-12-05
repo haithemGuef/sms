@@ -14,3 +14,13 @@
     --color-line: #d7d1c6;
     --color-panel: #f6f1e8;
 }
+
+dialog {
+    margin: auto;
+    color: var(--color-ink);
+    background: var(--color-paper);
+}
+
+dialog::backdrop {
+    background: rgb(28 36 48 / 0.45);
+}

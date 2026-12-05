@@ -75,18 +75,18 @@ class Forms
                 self::select('account_status', 'Status', ['pending' => 'Pending', 'active' => 'Active', 'disabled' => 'Disabled']),
                 self::select('role_id', 'Role', $roles, false),
             ]),
-            self::form('Activate or deactivate', route('super.accounts.status'), 'Save status', [
+            self::bound(self::form('Activate or deactivate', route('super.accounts.status'), 'Save status', [
                 self::select('account_id', 'Account', $accounts),
                 self::select('account_status', 'Status', ['pending' => 'Pending', 'active' => 'Active', 'disabled' => 'Disabled']),
-            ]),
-            self::form('Assign role', route('super.accounts.assign'), 'Assign role', [
+            ]), 'account_id', 'Status'),
+            self::bound(self::form('Assign role', route('super.accounts.assign'), 'Assign role', [
                 self::select('account_id', 'Account', $accounts),
                 self::select('role_id', 'Role', $roles),
-            ]),
-            self::form('Remove role', route('super.accounts.remove'), 'Remove role', [
+            ]), 'account_id', 'Assign role'),
+            self::bound(self::form('Remove role', route('super.accounts.remove'), 'Remove role', [
                 self::select('account_id', 'Account', $accounts),
                 self::select('role_id', 'Role', $roles),
-            ]),
+            ]), 'account_id', 'Remove role'),
         ];
     }
 
@@ -95,7 +95,7 @@ class Forms
         $rules = DataRetentionRule::query()->orderBy('category')->pluck('category', 'rule_id');
 
         return [
-            self::form('Retention rule', route('retention.store'), 'Save rule', [
+            self::bound(self::form('Retention rule', route('retention.store'), 'Save rule', [
                 self::select('rule_id', 'Category', $rules),
                 self::field('retention_period', 'Period', 'text', false),
                 self::field('policy_reference', 'Policy reference', 'text', false),
@@ -103,7 +103,7 @@ class Forms
                 self::select('expiry_action', 'Archive or delete', ['' => '—', 'archive' => 'Archive', 'delete' => 'Delete'], false),
                 self::select('status', 'Status', ['draft' => 'Draft', 'active' => 'Active']),
                 self::field('legal_hold', 'Legal hold', 'checkbox', false),
-            ]),
+            ]), 'rule_id', 'Edit'),
         ];
     }
 
@@ -115,14 +115,14 @@ class Forms
             ->mapWithKeys(fn (PayrollRecord $row) => [$row->payroll_id => $row->period]);
 
         return [
-            self::form('Transaction correction', route('principal.corrections'), 'Save decision', [
+            self::bound(self::form('Transaction correction', route('principal.corrections'), 'Save decision', [
                 self::select('request_id', 'Request', $corrections),
                 self::select('decision', 'Decision', ['approved' => 'Approve', 'rejected' => 'Reject']),
-            ]),
-            self::form('Prepared payroll', route('principal.payroll'), 'Save decision', [
+            ]), 'request_id', 'Decide'),
+            self::bound(self::form('Prepared payroll', route('principal.payroll'), 'Save decision', [
                 self::select('payroll_id', 'Payroll', $payroll),
                 self::select('decision', 'Decision', ['approved' => 'Approve', 'rejected' => 'Reject']),
-            ]),
+            ]), 'payroll_id', 'Decide'),
         ];
     }
 
@@ -160,9 +160,9 @@ class Forms
                 self::select('student_profile_id', 'Student', $students),
                 self::field('verification_evidence_ref', 'Identity and relationship evidence'),
             ]),
-            self::form('Revoke link', route('admin.guardians.revoke'), 'Revoke link', [
+            self::bound(self::form('Revoke link', route('admin.guardians.revoke'), 'Revoke link', [
                 self::select('link_id', 'Active link', $links),
-            ]),
+            ]), 'link_id', 'Revoke'),
         ];
     }
 
@@ -188,12 +188,12 @@ class Forms
                 self::field('employment_status', 'Employment status'),
                 self::field('teaching', 'Teaching staff', 'checkbox', false),
             ]),
-            self::form('Edit staff', route('admin.staff.update'), 'Save', [
+            self::bound(self::form('Edit staff', route('admin.staff.update'), 'Save', [
                 self::select('profile_id', 'Staff', $staff),
                 self::field('preferred_name', 'Name'),
                 self::field('employment_status', 'Employment status'),
                 self::select('teaching_status', 'Teaching status', ['' => 'Unchanged', 'active' => 'Active', 'inactive' => 'Inactive'], false),
-            ]),
+            ]), 'profile_id', 'Edit'),
         ];
     }
 
@@ -241,11 +241,11 @@ class Forms
                 self::select('class_id', 'Class', self::classes()),
                 self::field('start_date', 'Start', 'date'),
             ]),
-            self::form('Transfer', route('admin.enrollment.transfer'), 'Transfer', [
+            self::bound(self::form('Transfer', route('admin.enrollment.transfer'), 'Transfer', [
                 self::select('enrollment_id', 'Current enrollment', $active),
                 self::select('class_id', 'New class', self::classes()),
                 self::field('effective_date', 'Effective date', 'date'),
-            ]),
+            ]), 'enrollment_id', 'Transfer'),
         ];
     }
 
@@ -262,14 +262,14 @@ class Forms
                 self::field('starts_at', 'Start', 'datetime-local'),
                 self::field('ends_at', 'End', 'datetime-local'),
             ]),
-            self::form('Edit lesson time', route('admin.timetable.update'), 'Save time', [
+            self::bound(self::form('Edit lesson time', route('admin.timetable.update'), 'Save time', [
                 self::select('lesson_id', 'Lesson', $lessons),
                 self::field('starts_at', 'Start', 'datetime-local'),
                 self::field('ends_at', 'End', 'datetime-local'),
-            ]),
-            self::form('Publish lesson', route('admin.timetable.publish'), 'Publish', [
+            ]), 'lesson_id', 'Edit'),
+            self::bound(self::form('Publish lesson', route('admin.timetable.publish'), 'Publish', [
                 self::select('lesson_id', 'Draft or lesson', $lessons),
-            ]),
+            ]), 'lesson_id', 'Publish'),
         ];
     }
 
@@ -294,12 +294,12 @@ class Forms
         $releases = AcademicResultRelease::query()->where('status', 'verified')->pluck('release_id', 'release_id');
 
         return [
-            self::form('Verify results', route('admin.results.verify'), 'Verify', [
+            self::bound(self::form('Verify results', route('admin.results.verify'), 'Verify', [
                 self::select('assessment_id', 'Assessment', $assessments),
-            ]),
-            self::form('Release results', route('admin.results.release'), 'Release', [
+            ]), 'assessment_id', 'Verify'),
+            self::bound(self::form('Release results', route('admin.results.release'), 'Release', [
                 self::select('release_id', 'Verified release', $releases),
-            ]),
+            ]), 'release_id', 'Release'),
         ];
     }
 
@@ -337,11 +337,11 @@ class Forms
                 self::field('bank_reference', 'Bank reference', 'text', false),
                 self::field('occurred_at', 'Date', 'date'),
             ]),
-            self::form('Request a correction', route('finance.corrections'), 'Request correction', [
+            self::bound(self::form('Request a correction', route('finance.corrections'), 'Request correction', [
                 self::select('student_payment_id', 'Payment', StudentPayment::query()->with('student.profile.person')->get()->mapWithKeys(fn (StudentPayment $row) => [$row->payment_id => $row->student->profile->person->preferred_name.' · '.$row->amount])),
                 self::field('proposed_value', 'Proposed amount', 'number'),
                 self::field('reason', 'Reason'),
-            ]),
+            ]), 'student_payment_id', 'Correct'),
             self::form('Prepare payroll', route('finance.payroll.store'), 'Prepare payroll', [
                 self::select('staff_profile_id', 'Staff', SchoolStaff::query()->with('profile.person')->get()->mapWithKeys(fn (SchoolStaff $row) => [$row->profile_id => $row->profile->person->preferred_name])),
                 self::field('period', 'Period'),
@@ -349,10 +349,10 @@ class Forms
                 self::field('bonus_total', 'Allowances', 'number'),
                 self::field('deduction_total', 'Deductions', 'number'),
             ]),
-            self::form('Salary payment', route('finance.salary'), 'Record salary payment', [
+            self::bound(self::form('Salary payment', route('finance.salary'), 'Record salary payment', [
                 self::select('payroll_id', 'Approved payroll', $approved),
                 self::field('amount', 'Amount', 'number'),
-            ], 'post', $blocked, 'Salary payment stays blocked until the principal approves payroll.'),
+            ], 'post', $blocked, 'Salary payment stays blocked until the principal approves payroll.'), 'payroll_id', 'Pay'),
         ];
     }
 
@@ -391,11 +391,11 @@ class Forms
                 self::select('assessment_type', 'Type', ['exam' => 'Exam', 'test' => 'Test', 'continuous' => 'Continuous assessment']),
                 self::field('name', 'Name'),
             ]),
-            self::form('Save grade', route('teacher.grades.store'), 'Save draft', [
+            self::bound(self::form('Save grade', route('teacher.grades.store'), 'Save draft', [
                 self::select('assessment_id', 'Assessment', $assessments),
                 self::select('student_id', 'Student', $students),
                 self::field('value', 'Grade / 20', 'number'),
-            ]),
+            ]), 'student_id', 'Edit grade'),
         ];
     }
 
@@ -418,18 +418,18 @@ class Forms
                 self::select('status', 'Status', ['present' => 'Present', 'absent' => 'Absent', 'late' => 'Late']),
                 self::field('classroom_arrival', 'Classroom arrival', 'datetime-local', false),
             ]),
-            self::form('Validate and finalize', route('teacher.attendance.validate'), 'Validate', [
+            self::bound(self::form('Validate and finalize', route('teacher.attendance.validate'), 'Validate', [
                 self::select('record_id', 'Draft record', $records),
-            ]),
-            self::form('Correction', route('teacher.attendance.correct'), 'Save correction', [
+            ]), 'record_id', 'Validate'),
+            self::bound(self::form('Correction', route('teacher.attendance.correct'), 'Save correction', [
                 self::select('record_id', 'Finalized record', $records),
                 self::select('revised_status', 'Revised status', ['present' => 'Present', 'absent' => 'Absent', 'late' => 'Late']),
                 self::field('reason', 'Reason'),
-            ]),
-            self::form('Validate the correction', route('teacher.attendance.apply'), 'Validate again', [
+            ]), 'record_id', 'Correct'),
+            self::bound(self::form('Validate the correction', route('teacher.attendance.apply'), 'Validate again', [
                 self::select('record_id', 'Record', $records),
                 self::field('classroom_arrival', 'Classroom arrival', 'datetime-local', false),
-            ]),
+            ]), 'record_id', 'Apply'),
         ];
     }
 
@@ -450,20 +450,20 @@ class Forms
                 self::field('title', 'Title'),
                 self::field('published', 'Publish to the class', 'checkbox', false),
             ]),
-            self::form('Link a library resource', route('teacher.lessons.link'), 'Link', [
+            self::bound(self::form('Link a library resource', route('teacher.lessons.link'), 'Link', [
                 self::select('content_id', 'Lesson', $lessons),
                 self::select('resource_id', 'Published resource', $resources),
-            ]),
+            ]), 'content_id', 'Link'),
             self::form('Assignment', route('teacher.assignments.store'), 'Save assignment', [
                 self::select('teaching_assignment_id', 'Class and subject', $assignments),
                 self::field('title', 'Title'),
                 self::field('deadline', 'Deadline', 'datetime-local'),
                 self::field('published', 'Publish to the class', 'checkbox', false),
             ]),
-            self::form('Release feedback', route('teacher.feedback'), 'Release feedback', [
+            self::bound(self::form('Release feedback', route('teacher.feedback'), 'Release feedback', [
                 self::select('submission_id', 'Submission', $submissions),
                 self::field('feedback', 'Feedback', 'textarea'),
-            ]),
+            ]), 'submission_id', 'Feedback'),
         ];
     }
 
@@ -496,10 +496,10 @@ class Forms
                 self::field('option_b', 'Option B'),
                 self::select('correct', 'Correct option', ['a' => 'Option A', 'b' => 'Option B']),
             ]),
-            self::form('Edit an existing prompt', route('teacher.quiz.edit', $quizId), 'Update prompt', [
+            self::bound(self::form('Edit an existing prompt', route('teacher.quiz.edit', $quizId), 'Update prompt', [
                 self::select('question_id', 'Question', $questions),
                 self::field('prompt', 'Prompt', 'textarea'),
-            ]),
+            ]), 'question_id', 'Edit'),
             self::form('AI review', route('teacher.quiz.decide', $quizId), 'Save review', [
                 self::select('decision', 'Decision', ['approved' => 'Approve', 'rejected' => 'Reject']),
             ]),
@@ -522,9 +522,9 @@ class Forms
             ->pluck('title', 'assignment_id');
 
         return [
-            self::form('Submit homework', route('student.submissions.store'), 'Submit', [
+            self::bound(self::form('Submit homework', route('student.submissions.store'), 'Submit', [
                 self::select('assignment_id', 'Published assignment', $assignments),
-            ]),
+            ]), 'assignment_id', 'Submit'),
         ];
     }
 
@@ -548,18 +548,18 @@ class Forms
                 self::field('rights_metadata', 'Rights metadata', 'textarea', false),
                 self::select('category_id', 'Category', ResourceCategory::query()->pluck('name', 'category_id'), false),
             ]),
-            self::form('Ministry check', route('library.ministry'), 'Save ministry check', [
+            self::bound(self::form('Ministry check', route('library.ministry'), 'Save ministry check', [
                 self::select('resource_id', 'Resource', $resources),
                 self::field('official_reference', 'Official reference'),
                 self::select('check_status', 'Result', ['pending' => 'Pending', 'passed' => 'Passed', 'failed' => 'Failed']),
-            ]),
-            self::form('Distribution-rights check', route('library.rights'), 'Save rights check', [
+            ]), 'resource_id', 'Ministry'),
+            self::bound(self::form('Distribution-rights check', route('library.rights'), 'Save rights check', [
                 self::select('resource_id', 'Resource', $resources),
                 self::select('check_status', 'Result', ['pending' => 'Pending', 'passed' => 'Passed', 'failed' => 'Failed']),
-            ]),
-            self::form('Publish', route('library.publish'), 'Publish', [
+            ]), 'resource_id', 'Rights'),
+            self::bound(self::form('Publish', route('library.publish'), 'Publish', [
                 self::select('resource_id', 'Ready resource', $ready),
-            ], 'post', $ready->isEmpty(), 'Publish stays disabled until both checks are marked passed.'),
+            ], 'post', $ready->isEmpty(), 'Publish stays disabled until both checks are marked passed.'), 'resource_id', 'Publish'),
         ];
     }
 
@@ -604,5 +604,13 @@ class Forms
     private static function form(string $title, string $action, string $submit, array $fields, string $method = 'post', bool $disabled = false, ?string $reason = null): array
     {
         return compact('title', 'action', 'submit', 'fields', 'method', 'disabled', 'reason');
+    }
+
+    private static function bound(array $form, string $bind, string $label): array
+    {
+        $form['bind'] = $bind;
+        $form['label'] = $label;
+
+        return $form;
     }
 }
