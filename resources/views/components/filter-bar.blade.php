@@ -1,14 +1,23 @@
 @props(['forms'])
 
 @if (count($forms))
-<div class="mb-5 grid gap-3">
-    @foreach ($forms as $form)
-        <form class="flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-paper p-4" method="get" action="{{ $form['action'] }}">
-            @foreach ($form['fields'] as $field)
-                <x-field :field="$field" :disabled="! empty($form['disabled'])" compact />
+    <div class="card mb-4">
+        <div class="card-header border-bottom">
+            <h5 class="card-title mb-0">Filters</h5>
+        </div>
+        <div class="card-body pt-4">
+            @foreach ($forms as $form)
+                <form class="row g-3 align-items-end" method="get" action="{{ $form['action'] }}">
+                    @foreach ($form['fields'] as $field)
+                        <div class="col-md-3">
+                            <x-field :field="$field" :disabled="! empty($form['disabled'])" compact />
+                        </div>
+                    @endforeach
+                    <div class="col-md-auto">
+                        <button class="btn btn-primary" type="submit">{{ $form['submit'] }}</button>
+                    </div>
+                </form>
             @endforeach
-            <button class="rounded-lg bg-navy px-3 py-2 text-sm font-semibold text-white" type="submit">{{ $form['submit'] }}</button>
-        </form>
-    @endforeach
-</div>
+        </div>
+    </div>
 @endif

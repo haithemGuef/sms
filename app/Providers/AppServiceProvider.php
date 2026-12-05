@@ -11,7 +11,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        if (! class_exists('Helper', false)) {
+            class_alias(\App\Helpers\Helpers::class, 'Helper');
+        }
     }
 
     /**

@@ -1,31 +1,35 @@
 @props(['title', 'role' => null, 'lead' => null, 'note' => null, 'exportUrl' => null, 'actions' => []])
 
-<div class="mb-5 flex flex-wrap items-start justify-between gap-4">
-    <div class="max-w-3xl">
-        @if ($role)
-            <p class="text-xs font-semibold tracking-[0.14em] text-muted uppercase">{{ $role }}</p>
-        @endif
-        <h1 class="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">{{ $title }}</h1>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h4 class="py-3 mb-0">
+            @if ($role)
+                <span class="text-muted fw-light">{{ $role }} /</span>
+            @endif
+            {{ $title }}
+        </h4>
         @if ($lead)
-            <p class="mt-2 text-sm text-muted">{{ $lead }}</p>
+            <p class="mb-0 text-muted">{{ $lead }}</p>
         @endif
     </div>
     @if (count($actions) || $exportUrl)
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="d-flex flex-wrap gap-2">
             @if ($exportUrl)
-                <a class="rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold text-navy hover:bg-panel" href="{{ $exportUrl }}">Export</a>
+                <a class="btn btn-label-secondary" href="{{ $exportUrl }}"><i class="bx bx-export me-1"></i>Export</a>
             @endif
             @foreach ($actions as $form)
                 <button
-                    class="rounded-lg px-3 py-2 text-sm font-semibold {{ $loop->first && ! $exportUrl ? 'bg-navy text-white hover:bg-navy/90' : 'border border-line bg-white text-navy hover:bg-panel' }} {{ ! empty($form['disabled']) ? 'opacity-60' : '' }}"
+                    class="btn {{ $loop->first && ! $exportUrl ? 'btn-primary' : 'btn-label-primary' }}"
                     type="button"
                     data-open-modal="{{ \App\School\Ui::modalId($form) }}"
                     @if (! empty($form['reason'])) title="{{ $form['reason'] }}" @endif
-                >{{ $form['label'] ?? $form['title'] }}</button>
+                >
+                    <i class="bx bx-plus me-1"></i>{{ $form['label'] ?? $form['title'] }}
+                </button>
             @endforeach
         </div>
     @endif
 </div>
 @if (! empty($note))
-    <p class="mb-5 rounded-xl border border-line border-l-4 border-l-navy bg-paper px-4 py-3 text-sm">{{ $note }}</p>
+    <div class="alert alert-primary" role="alert">{{ $note }}</div>
 @endif

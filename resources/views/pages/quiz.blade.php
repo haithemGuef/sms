@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.contentNavbarLayout')
 
 @section('title', $title)
 
@@ -19,30 +19,30 @@
         @endphp
 
         <x-page-header :title="$title" :role="$role" :lead="$lead" :actions="$ui['pageForms']" />
-        <p class="mb-5 rounded-xl border border-line border-l-4 border-l-navy bg-paper px-4 py-3 text-sm">AI output stays unpublished until you approve it. A manual quiz can be published by the teacher. Publish stays blocked for an AI quiz that is not approved.</p>
+        <div class="alert alert-primary" role="alert">AI output stays unpublished until you approve it. A manual quiz can be published by the teacher. Publish stays blocked for an AI quiz that is not approved.</div>
         <x-data-table :headers="['Question', 'Options']" :rows="$questionRows" :forms="$ui['rowForms']" />
         <x-modal-forms :forms="$ui['writes']" />
     @else
         <x-page-header :title="$title" :role="$role" :lead="$lead" />
-        <form class="grid gap-4 rounded-2xl border border-line bg-paper p-5" method="post" action="{{ route('student.quiz.attempt', $quiz) }}">
+        <form method="post" action="{{ route('student.quiz.attempt', $quiz) }}">
             @csrf
             @foreach ($quiz->questions as $question)
-                <fieldset class="rounded-xl border border-line p-4">
-                    <legend class="px-1 font-semibold">{{ $question->prompt }}</legend>
-                    <div class="mt-3 grid gap-2">
+                <div class="card mb-4">
+                    <div class="card-header"><h5 class="mb-0">{{ $question->prompt }}</h5></div>
+                    <div class="card-body">
                         @foreach ($question->options as $option)
-                            <label class="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-panel">
-                                <input type="radio" name="question_{{ $question->question_id }}" value="{{ $option->option_id }}" required>
-                                <span>{{ $option->label }}</span>
-                            </label>
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="radio" name="question_{{ $question->question_id }}" id="option-{{ $option->option_id }}" value="{{ $option->option_id }}" required>
+                                <label class="form-check-label" for="option-{{ $option->option_id }}">{{ $option->label }}</label>
+                            </div>
                         @endforeach
                     </div>
-                </fieldset>
+                </div>
             @endforeach
-            <button class="w-fit rounded-lg bg-navy px-3 py-2 text-sm font-semibold text-white" type="submit">Submit quiz</button>
+            <button class="btn btn-primary" type="submit">Submit quiz</button>
         </form>
         @if (! empty($score))
-            <p class="mt-4 rounded-xl border border-line border-l-4 border-l-navy bg-paper px-4 py-3 text-sm">Released score: {{ $score }} / 20</p>
+            <div class="alert alert-success mt-4" role="alert">Released score: {{ $score }} / 20</div>
         @endif
     @endif
 @endsection
