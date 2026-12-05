@@ -1,0 +1,16 @@
+{
+  "description": "All rules are drafts. Periods are sample labels, not legal retention durations. The attendance row is on legal hold so it cannot be deleted.",
+  "sample_values_are_not_legal_durations": true,
+  "inserts": [
+    {
+      "table": "data_retention_rule",
+      "rows": [
+        {"rule_id": "87000000-0000-4000-8000-000000000001", "category": "student", "retention_period": "sample:5-years", "legal_hold": 0, "policy_reference": null, "effective_from": null, "expiry_action": null, "status": "draft"},
+        {"rule_id": "87000000-0000-4000-8000-000000000002", "category": "grade", "retention_period": "sample:5-years", "legal_hold": 0, "policy_reference": null, "effective_from": null, "expiry_action": null, "status": "draft"},
+        {"rule_id": "87000000-0000-4000-8000-000000000003", "category": "finance", "retention_period": "sample:10-years", "legal_hold": 0, "policy_reference": null, "effective_from": null, "expiry_action": null, "status": "draft"},
+        {"rule_id": "87000000-0000-4000-8000-000000000004", "category": "attendance", "retention_period": "sample:1-year", "legal_hold": 1, "policy_reference": null, "effective_from": null, "expiry_action": null, "status": "draft"},
+        {"rule_id": "87000000-0000-4000-8000-000000000005", "category": "audit", "retention_period": "sample:10-years", "legal_hold": 0, "policy_reference": null, "effective_from": null, "expiry_action": null, "status": "draft"}
+      ]
+    }
+  ]
+}

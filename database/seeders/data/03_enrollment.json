@@ -1,0 +1,25 @@
+{
+  "description": "Amine B. and Lina M. are active in 2B from 6 Sep 2026. Amine has one transferred row from 2025-2026 class 1B. He has no second active class in 2026-2027.",
+  "inserts": [
+    {
+      "table": "academic_year",
+      "rows": [
+        {"year_id": "60000000-0000-4000-8000-000000000001", "label": "2025-2026", "status": "historical"}
+      ]
+    },
+    {
+      "table": "school_class",
+      "rows": [
+        {"class_id": "61000000-0000-4000-8000-000000000001", "academic_year_id": "60000000-0000-4000-8000-000000000001", "education_level": "middle", "class_name": "1B"}
+      ]
+    },
+    {
+      "table": "enrollment",
+      "rows": [
+        {"enrollment_id": "64000000-0000-4000-8000-000000000001", "student_id": "30000000-0000-4000-8000-000000000008", "class_id": "61000000-0000-4000-8000-000000000001", "academic_year_id": "60000000-0000-4000-8000-000000000001", "status": "transferred", "start_date": "2025-09-07", "end_date": "2026-06-30"},
+        {"enrollment_id": "64000000-0000-4000-8000-000000000002", "student_id": "30000000-0000-4000-8000-000000000008", "class_id": "61000000-0000-4000-8000-000000000002", "academic_year_id": "60000000-0000-4000-8000-000000000002", "status": "active", "start_date": "2026-09-06", "end_date": null},
+        {"enrollment_id": "64000000-0000-4000-8000-000000000003", "student_id": "30000000-0000-4000-8000-000000000009", "class_id": "61000000-0000-4000-8000-000000000002", "academic_year_id": "60000000-0000-4000-8000-000000000002", "status": "active", "start_date": "2026-09-06", "end_date": null}
+      ]
+    }
+  ]
+}

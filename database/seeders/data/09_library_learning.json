@@ -1,0 +1,110 @@
+{
+  "description": "Fractions guide is published only after both checks pass. Fractions workbook is still pending both checks. Science reader is verified and not published. Fractions practice stays an unreviewed AI draft. Manual practice quiz is the published quiz a student in 2B can open. Ministry citations are sample markers, not official documents.",
+  "inserts": [
+    {
+      "table": "resource_category",
+      "rows": [
+        {"category_id": "7c000000-0000-4000-8000-000000000001", "name": "Mathematics"},
+        {"category_id": "7c000000-0000-4000-8000-000000000002", "name": "Science"}
+      ]
+    },
+    {
+      "table": "digital_resource",
+      "rows": [
+        {"resource_id": "7d000000-0000-4000-8000-000000000001", "title": "Fractions guide", "file_reference": "storage:library/fractions-guide", "rights_metadata": "sample:distribution-rights", "visibility": "school", "status": "draft", "ministry_verified_at": null, "rights_verified_at": null, "published_at": null},
+        {"resource_id": "7d000000-0000-4000-8000-000000000002", "title": "Fractions workbook", "file_reference": "storage:library/fractions-workbook", "rights_metadata": null, "visibility": "school", "status": "draft", "ministry_verified_at": null, "rights_verified_at": null, "published_at": null},
+        {"resource_id": "7d000000-0000-4000-8000-000000000003", "title": "Science reader", "file_reference": "storage:library/science-reader", "rights_metadata": "sample:distribution-rights", "visibility": "school", "status": "verified", "ministry_verified_at": "2026-11-10 09:00:00", "rights_verified_at": "2026-11-10 09:30:00", "published_at": null}
+      ]
+    },
+    {
+      "table": "digital_resource_category",
+      "rows": [
+        {"resource_id": "7d000000-0000-4000-8000-000000000001", "category_id": "7c000000-0000-4000-8000-000000000001"},
+        {"resource_id": "7d000000-0000-4000-8000-000000000002", "category_id": "7c000000-0000-4000-8000-000000000001"},
+        {"resource_id": "7d000000-0000-4000-8000-000000000003", "category_id": "7c000000-0000-4000-8000-000000000002"}
+      ]
+    },
+    {
+      "table": "ministry_resource_check",
+      "rows": [
+        {"check_id": "7e000000-0000-4000-8000-000000000001", "resource_id": "7d000000-0000-4000-8000-000000000001", "official_reference": "sample:not-an-official-citation", "verified_by_profile_id": "30000000-0000-4000-8000-00000000000c", "check_status": "passed"},
+        {"check_id": "7e000000-0000-4000-8000-000000000002", "resource_id": "7d000000-0000-4000-8000-000000000002", "official_reference": "Pending verification", "verified_by_profile_id": "30000000-0000-4000-8000-00000000000c", "check_status": "pending"},
+        {"check_id": "7e000000-0000-4000-8000-000000000003", "resource_id": "7d000000-0000-4000-8000-000000000003", "official_reference": "sample:not-an-official-citation", "verified_by_profile_id": "30000000-0000-4000-8000-00000000000c", "check_status": "passed"}
+      ]
+    },
+    {
+      "table": "resource_rights_check",
+      "rows": [
+        {"rights_check_id": "7f000000-0000-4000-8000-000000000001", "resource_id": "7d000000-0000-4000-8000-000000000001", "verified_by_profile_id": "30000000-0000-4000-8000-00000000000c", "check_status": "passed"},
+        {"rights_check_id": "7f000000-0000-4000-8000-000000000002", "resource_id": "7d000000-0000-4000-8000-000000000002", "verified_by_profile_id": "30000000-0000-4000-8000-00000000000c", "check_status": "pending"},
+        {"rights_check_id": "7f000000-0000-4000-8000-000000000003", "resource_id": "7d000000-0000-4000-8000-000000000003", "verified_by_profile_id": "30000000-0000-4000-8000-00000000000c", "check_status": "passed"}
+      ]
+    },
+    {
+      "table": "lesson_content",
+      "rows": [
+        {"content_id": "81000000-0000-4000-8000-000000000001", "teaching_assignment_id": "63000000-0000-4000-8000-000000000001", "title": "Fractions review", "published": 1}
+      ]
+    },
+    {
+      "table": "lesson_resource",
+      "rows": [
+        {"content_id": "81000000-0000-4000-8000-000000000001", "resource_id": "7d000000-0000-4000-8000-000000000001"}
+      ]
+    },
+    {
+      "table": "assignment",
+      "rows": [
+        {"assignment_id": "82000000-0000-4000-8000-000000000001", "teaching_assignment_id": "63000000-0000-4000-8000-000000000001", "title": "Practice worksheet", "deadline": "2026-12-06 23:59:00", "published": 0},
+        {"assignment_id": "82000000-0000-4000-8000-000000000002", "teaching_assignment_id": "63000000-0000-4000-8000-000000000001", "title": "Number operations worksheet", "deadline": "2026-11-26 23:59:00", "published": 1}
+      ]
+    },
+    {
+      "table": "student_submission",
+      "rows": [
+        {"submission_id": "83000000-0000-4000-8000-000000000001", "assignment_id": "82000000-0000-4000-8000-000000000002", "student_id": "30000000-0000-4000-8000-000000000008", "submitted_at": "2026-11-26 18:00:00", "feedback": null}
+      ]
+    },
+    {
+      "table": "quiz",
+      "rows": [
+        {"quiz_id": "84000000-0000-4000-8000-000000000001", "teaching_assignment_id": "63000000-0000-4000-8000-000000000001", "title": "Fractions practice", "origin": "ai_draft", "lifecycle_state": "unreviewed", "approved_by_account_id": null, "approved_at": null},
+        {"quiz_id": "84000000-0000-4000-8000-000000000002", "teaching_assignment_id": "63000000-0000-4000-8000-000000000001", "title": "Manual practice quiz", "origin": "manual", "lifecycle_state": "draft", "approved_by_account_id": null, "approved_at": null}
+      ]
+    },
+    {
+      "table": "quiz_question",
+      "rows": [
+        {"question_id": "85000000-0000-4000-8000-000000000001", "quiz_id": "84000000-0000-4000-8000-000000000001", "question_no": 1, "prompt": "Which fraction equals 1/2?"},
+        {"question_id": "85000000-0000-4000-8000-000000000002", "quiz_id": "84000000-0000-4000-8000-000000000002", "question_no": 1, "prompt": "Which whole number is even?"}
+      ]
+    },
+    {
+      "table": "quiz_option",
+      "rows": [
+        {"option_id": "86000000-0000-4000-8000-000000000001", "question_id": "85000000-0000-4000-8000-000000000001", "label": "1/3", "is_correct": 0},
+        {"option_id": "86000000-0000-4000-8000-000000000002", "question_id": "85000000-0000-4000-8000-000000000001", "label": "2/4", "is_correct": 1},
+        {"option_id": "86000000-0000-4000-8000-000000000003", "question_id": "85000000-0000-4000-8000-000000000001", "label": "3/4", "is_correct": 0},
+        {"option_id": "86000000-0000-4000-8000-000000000004", "question_id": "85000000-0000-4000-8000-000000000002", "label": "3", "is_correct": 0},
+        {"option_id": "86000000-0000-4000-8000-000000000005", "question_id": "85000000-0000-4000-8000-000000000002", "label": "4", "is_correct": 1}
+      ]
+    }
+  ],
+  "updates": [
+    {
+      "table": "digital_resource",
+      "set": {
+        "status": "published",
+        "published_at": "2026-11-01 09:00:00",
+        "ministry_verified_at": "2026-10-20 09:00:00",
+        "rights_verified_at": "2026-10-20 09:30:00"
+      },
+      "where": {"resource_id": "7d000000-0000-4000-8000-000000000001"}
+    },
+    {
+      "table": "quiz",
+      "set": {"lifecycle_state": "published"},
+      "where": {"quiz_id": "84000000-0000-4000-8000-000000000002"}
+    }
+  ]
+}

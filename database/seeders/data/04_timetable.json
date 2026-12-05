@@ -1,0 +1,14 @@
+{
+  "description": "Week of 30 Nov 2026 for class 2B. Monday 30 Nov 2026 is the week start. The Wednesday mathematics lesson is an unpublished draft.",
+  "inserts": [
+    {
+      "table": "scheduled_lesson",
+      "rows": [
+        {"lesson_id": "65000000-0000-4000-8000-000000000001", "assignment_id": "63000000-0000-4000-8000-000000000001", "starts_at": "2026-11-30 08:00:00", "ends_at": "2026-11-30 09:00:00", "published": 1, "revision": 1},
+        {"lesson_id": "65000000-0000-4000-8000-000000000002", "assignment_id": "63000000-0000-4000-8000-000000000002", "starts_at": "2026-11-30 10:00:00", "ends_at": "2026-11-30 11:00:00", "published": 1, "revision": 1},
+        {"lesson_id": "65000000-0000-4000-8000-000000000003", "assignment_id": "63000000-0000-4000-8000-000000000004", "starts_at": "2026-12-01 09:00:00", "ends_at": "2026-12-01 10:00:00", "published": 1, "revision": 1},
+        {"lesson_id": "65000000-0000-4000-8000-000000000004", "assignment_id": "63000000-0000-4000-8000-000000000001", "starts_at": "2026-12-02 08:00:00", "ends_at": "2026-12-02 09:00:00", "published": 0, "revision": 1}
+      ]
+    }
+  ]
+}
