@@ -67,7 +67,7 @@
 
     document.addEventListener('shown.bs.dropdown', (event) => {
         const toggle = event.target;
-        if (!(toggle instanceof HTMLElement) || !toggle.closest('.sms-datatable')) {
+        if (!(toggle instanceof HTMLElement) || (!toggle.closest('.sms-datatable') && !toggle.closest('.sms-timetable'))) {
             return;
         }
         placeRowMenu(toggle);
@@ -76,7 +76,7 @@
 
     document.addEventListener('hidden.bs.dropdown', (event) => {
         const toggle = event.target;
-        if (!(toggle instanceof HTMLElement) || !toggle.closest('.sms-datatable')) {
+        if (!(toggle instanceof HTMLElement) || (!toggle.closest('.sms-datatable') && !toggle.closest('.sms-timetable'))) {
             return;
         }
         const menu = window.bootstrap?.Dropdown?.getInstance(toggle)?._menu;

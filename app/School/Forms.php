@@ -56,7 +56,7 @@ class Forms
             'teacher.learning' => self::teacherLearning(),
             'teacher.learning.show' => self::teacherAssignment(request()->route('assignment')),
             'teacher.quizzes' => self::teacherQuizCreate(),
-            'student.learning' => self::studentLearning(),
+            'student.learning.activities' => self::studentLearning(),
             'library.resources' => self::library(),
             'teacher.library', 'student.library' => self::librarySearch(),
             default => [],
@@ -694,14 +694,19 @@ class Forms
             return [];
         }
         $classIds = Enrollment::query()->where('student_id', $student->profile_id)->where('status', 'active')->pluck('class_id');
-        $assignments = Assignment::query()->where('published', 1)
+        $ready = Assignment::query()->where('published', 1)
             ->whereHas('teachingAssignment', fn ($query) => $query->whereIn('class_id', $classIds))
-            ->pluck('title', 'assignment_id');
+            ->exists();
+        if (! $ready) {
+            return [];
+        }
 
         return [
-            self::bound(self::form('Submit homework', route('student.submissions.store'), 'Submit', [
-                self::select('assignment_id', 'Published assignment', $assignments),
-            ]), 'assignment_id', 'Submit'),
+            self::bound(self::form('Submit answer', route('student.submissions.store'), 'Submit', [
+                self::field('assignment_id', 'Assignment', 'hidden'),
+                self::field('summary', 'Assignment', 'static', false),
+                self::field('answer', 'Answer file', 'file'),
+            ]), 'assignment_id', 'Submit answer'),
         ];
     }
 

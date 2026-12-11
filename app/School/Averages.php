@@ -9,13 +9,17 @@ use App\Models\SubjectCoefficient;
 class Averages
 {
     /**
-     * @return array{rows: list<array{0: string, 1: string, 2: string}>, note: string}
+     * @return array{rows: list<array{0: string, 1: string, 2: string}>}
      */
-    public static function forStudent(string $studentId, bool $releasedOnly): array
+    public static function forStudent(string $studentId, bool $releasedOnly, ?string $yearId = null): array
     {
         $grades = Grade::query()
             ->with(['assessment.assignment.subject', 'assessment.assignment.schoolClass', 'release'])
             ->where('student_id', $studentId)
+            ->when($yearId, fn ($query) => $query->whereHas(
+                'assessment.assignment.schoolClass',
+                fn ($class) => $class->where('academic_year_id', $yearId)
+            ))
             ->get()
             ->filter(function (Grade $grade) use ($releasedOnly) {
                 if ($grade->assessment === null || $grade->assessment->assignment === null) {
@@ -38,7 +42,6 @@ class Averages
         $rows = [];
         $overallWeighted = 0.0;
         $overallWeight = 0.0;
-        $missing = false;
 
         foreach ($bySubject as $subjectId => $bucket) {
             $weighted = 0.0;
@@ -52,7 +55,6 @@ class Averages
                     ->orderByDesc('effective_from')
                     ->first();
                 if ($rule === null) {
-                    $missing = true;
                     $rows[] = [$bucket['name'], 'Subject average', 'No configured weight'];
                     continue 2;
                 }
@@ -70,7 +72,6 @@ class Averages
                 ->orderByDesc('effective_from')
                 ->first();
             if ($coefficient === null || $average === null) {
-                $missing = true;
                 continue;
             }
             $overallWeighted += $average * (float) $coefficient->weight;
@@ -81,13 +82,6 @@ class Averages
             $rows[] = ['All subjects', 'Overall average', (string) round($overallWeighted / $overallWeight, 2)];
         }
 
-        $note = config('sms.official_coefficients')
-            ? 'Subject averages use the configured assessment weights. The overall average is the coefficient-weighted mean.'
-            : 'Subject averages use the configured assessment weights. The overall average is the coefficient-weighted mean. These sample coefficients and weights are not school policy.';
-        if ($missing) {
-            $note .= ' A missing weight or coefficient is left blank.';
-        }
-
-        return ['rows' => $rows, 'note' => $note];
+        return ['rows' => $rows];
     }
 }

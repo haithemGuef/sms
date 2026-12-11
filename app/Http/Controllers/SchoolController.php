@@ -35,6 +35,8 @@ use App\Models\Subject;
 use App\Models\TeachingAssignment;
 use App\Models\UserProfile;
 use App\School\Inbox;
+use App\School\TimetablePdf;
+use App\School\WeekTimetable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -45,17 +47,20 @@ class SchoolController extends Controller
 {
     public function home(): View
     {
-        $yearId = AcademicYear::query()->where('status', 'current')->value('year_id');
+        $roles = $this->orderedRoles();
+        $take = $roles->count() <= 1 ? 4 : max(1, intdiv(4, $roles->count()));
+        $stats = [];
+        foreach ($roles as $role) {
+            foreach (array_slice($this->roleStats($role), 0, $take) as $stat) {
+                $stats[] = $stat;
+            }
+        }
 
         return view('pages.show', [
             'title' => 'Home',
+            'role' => $roles->count() === 1 ? str_replace('Parent/Guardian', 'Parent / Guardian', $roles->first()) : null,
             'lead' => $this->account()->person->preferred_name,
-            'stats' => [
-                ['label' => 'Students', 'value' => Student::query()->where('student_status', 'active')->count(), 'icon' => 'bx-group', 'tone' => 'primary'],
-                ['label' => 'Staff', 'value' => SchoolStaff::query()->count(), 'icon' => 'bx-id-card', 'tone' => 'secondary'],
-                ['label' => 'Classes', 'value' => SchoolClass::query()->when($yearId, fn ($query) => $query->where('academic_year_id', $yearId))->count(), 'icon' => 'bx-buildings', 'tone' => 'info'],
-                ['label' => 'Announcements', 'value' => Announcement::query()->where('published', 1)->count(), 'icon' => 'bxs-megaphone', 'tone' => 'warning'],
-            ],
+            'stats' => array_slice($stats, 0, 4),
         ]);
     }
 
@@ -447,7 +452,7 @@ class SchoolController extends Controller
 
     public function timetable(): View
     {
-        return $this->table('Administrative Staff', 'Timetable', 'Draft lessons stay hidden from students and guardians.', ['When', 'Class', 'Subject', 'Teacher', 'State'], $this->lessonRows(false));
+        return $this->weekView('Administrative Staff', 'Timetable', 'Draft lessons stay hidden from students and guardians.', $this->lessonsForWeek(false, false, null, true), true, true, true);
     }
 
     public function schoolEntry(): View
@@ -521,14 +526,13 @@ class SchoolController extends Controller
             ['Assessments and grades', route('teacher.grades')],
             ['Lesson attendance', route('teacher.attendance')],
             ['E-learning and assignments', route('teacher.learning')],
-            ['Review AI quiz', route('teacher.quizzes')],
             ['Digital library', route('teacher.library')],
         ]);
     }
 
     public function teacherTimetable(): View
     {
-        return $this->table('Teacher', 'My timetable', 'Lessons assigned to you.', ['When', 'Class', 'Subject', 'State'], $this->lessonRows(true, true));
+        return $this->weekView('Teacher', 'My timetable', 'Lessons assigned to you.', $this->lessonsForWeek(true), true, false, true);
     }
 
     public function teacherGrades(): View
@@ -731,7 +735,11 @@ class SchoolController extends Controller
                 'submission_id' => $row->submission_id,
                 'student' => $row->student->profile->person->preferred_name,
                 'feedback' => $row->feedback,
-            ]));
+            ], $row->answer_file ? [[
+                'label' => 'View answer',
+                'url' => route('submission.open', $row),
+                'target' => '_blank',
+            ]] : []));
 
         $lead = $assignment->teachingAssignment->schoolClass->class_name.' · '.$assignment->teachingAssignment->subject->name.' · '.substr((string) $assignment->deadline, 0, 16);
 
@@ -774,52 +782,84 @@ class SchoolController extends Controller
         return $this->menu('Student', 'Student dashboard', 'Select an authorized workspace.', [
             ['Timetable', route('student.timetable')],
             ['Published results', route('student.results')],
-            ['Own attendance', route('student.attendance')],
             ['Student learning', route('student.learning')],
-            ['Quizzes', route('student.quizzes')],
             ['Digital library', route('student.library')],
         ]);
     }
 
     public function studentTimetable(): View
     {
-        $classIds = $this->activeClassIds();
-        $rows = ScheduledLesson::query()->with('assignment.subject')
-            ->where('published', 1)
-            ->whereHas('assignment', fn ($query) => $query->whereIn('class_id', $classIds))
-            ->orderBy('starts_at')->get()->map(fn (ScheduledLesson $row) => [
-                $row->starts_at, $row->assignment->subject->name,
-            ]);
-
-        return $this->table('Student', 'My timetable', 'Published lessons for your class. Drafts are hidden.', ['When', 'Subject'], $rows);
+        return $this->weekView('Student', 'My timetable', 'Published lessons for your class. Drafts are hidden.', $this->lessonsForWeek(false, true, $this->activeClassIds()), false, false, false);
     }
 
     public function studentResults(): View
     {
         $studentId = $this->profile('student')->profile_id;
-        $rows = Grade::query()->with('assessment.assignment.subject')
-            ->where('student_id', $studentId)
-            ->whereHas('release', fn ($query) => $query->where('status', 'released'))
-            ->get()->map(fn (Grade $row) => [
-                $row->assessment->assignment->subject->name, $row->value, 'Published',
-            ]);
-
-        $averages = Averages::forStudent($studentId, true);
+        $grades = $this->releasedGrades($studentId);
+        $rows = $grades->sortBy(fn (Grade $row) => ($row->assessment->assignment->schoolClass->year->label ?? '').' '.$row->assessment->assignment->subject->name)
+            ->map(fn (Grade $row) => [
+                $row->assessment->assignment->subject->name,
+                $row->assessment->assignment->schoolClass->year->label ?? '—',
+                $row->value,
+            ])->values();
 
         return view('pages.show', [
             'role' => 'Student',
             'title' => 'Published academic results',
-            'lead' => 'Released results only.',
-            'note' => $averages['note'],
-            'headers' => ['Subject', 'Grade / 20', 'State'],
+            'headers' => ['Subject', 'Year', 'Grade / 20'],
             'rows' => $rows,
-            'sections' => [[
-                'title' => 'Averages',
-                'headers' => ['Subject', 'Average', 'Value'],
-                'rows' => $averages['rows'],
-            ]],
+            'report' => $this->reportFor($studentId, $this->account()->person->preferred_name, $grades),
             'forms' => [],
         ]);
+    }
+
+    public function studentReport()
+    {
+        $studentId = $this->profile('student')->profile_id;
+        $card = $this->reportFor($studentId, $this->account()->person->preferred_name, $this->releasedGrades($studentId));
+
+        return response(\App\School\ReportCardPdf::make($card), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="report-card.pdf"',
+        ]);
+    }
+
+    private function releasedGrades(string $studentId)
+    {
+        return Grade::query()
+            ->with(['assessment.assignment.subject', 'assessment.assignment.schoolClass.year'])
+            ->where('student_id', $studentId)
+            ->whereHas('release', fn ($query) => $query->where('status', 'released'))
+            ->get();
+    }
+
+    private function reportFor(string $studentId, string $name, $grades): array
+    {
+        $blocks = [];
+        foreach ($grades as $grade) {
+            $class = $grade->assessment?->assignment?->schoolClass;
+            if ($class === null) {
+                continue;
+            }
+            $blocks[$class->academic_year_id]['year'] = $class->year->label ?? '—';
+            $blocks[$class->academic_year_id]['class'][$class->class_name] = $class->class_name;
+        }
+
+        $years = [];
+        foreach ($blocks as $yearId => $block) {
+            $years[] = [
+                'year' => $block['year'],
+                'class' => implode(', ', $block['class']),
+                'rows' => Averages::forStudent($studentId, true, $yearId)['rows'],
+            ];
+        }
+        usort($years, fn (array $left, array $right) => strcmp($left['year'], $right['year']));
+
+        return [
+            'name' => $name,
+            'download' => route('student.results.pdf'),
+            'years' => $years,
+        ];
     }
 
     public function studentAttendance(): View
@@ -842,23 +882,78 @@ class SchoolController extends Controller
     public function studentLearning(): View
     {
         $classIds = $this->activeClassIds();
-        $quizzes = Quiz::query()->where('lifecycle_state', 'published')
-            ->whereHas('assignment', fn ($query) => $query->whereIn('class_id', $classIds))
-            ->get()->map(fn (Quiz $row) => [
-                ['label' => $row->title, 'url' => route('student.quiz', $row)], 'Quiz', 'Open', '—',
-            ]);
-        $assignments = \App\Models\Assignment::query()->where('published', 1)
-            ->whereHas('teachingAssignment', fn ($query) => $query->whereIn('class_id', $classIds))
-            ->get()->map(fn ($row) => $this->line([
-                $row->title, 'Assignment', 'Open', '—',
-            ], ['assignment_id' => $row->assignment_id]));
-        $submissions = StudentSubmission::query()->with('assignment')
-            ->where('student_id', $this->profile('student')->profile_id)
-            ->get()->map(fn (StudentSubmission $row) => [
-                $row->assignment->title, 'Assignment', $row->feedback ? 'Feedback released' : 'Submitted', $row->feedback ?? '—',
-            ]);
+        $lessons = LessonContent::query()
+            ->with(['teachingAssignment.schoolClass', 'teachingAssignment.subject'])
+            ->where('published', 1)
+            ->whereIn('teaching_assignment_id', TeachingAssignment::query()->whereIn('class_id', $classIds)->select('assignment_id'))
+            ->orderBy('title')
+            ->get();
+        $files = $this->linkedFiles('lesson_resource', 'content_id', $lessons->pluck('content_id'));
+        $rows = $lessons->map(fn (LessonContent $row) => $this->line([
+            $row->title,
+            $row->teachingAssignment->schoolClass->class_name.' · '.$row->teachingAssignment->subject->name,
+        ], [], $this->viewLinks($files->get($row->content_id, collect()))));
 
-        return $this->table('Student', 'Student learning', 'Open published activities, submit homework, and read released feedback.', ['Activity', 'Type', 'Status', 'Feedback'], $assignments->concat($quizzes)->concat($submissions));
+        return $this->table('Student', 'Lessons', '', ['Lesson', 'Class and subject'], $rows);
+    }
+
+    public function studentActivities(): View
+    {
+        $studentId = $this->profile('student')->profile_id;
+        $classIds = $this->activeClassIds();
+        $teachingIds = fn () => TeachingAssignment::query()->whereIn('class_id', $classIds)->select('assignment_id');
+        $assignments = Assignment::query()
+            ->with(['teachingAssignment.schoolClass', 'teachingAssignment.subject'])
+            ->where('published', 1)
+            ->whereIn('teaching_assignment_id', $teachingIds())
+            ->orderBy('deadline')
+            ->get();
+        $files = $this->linkedFiles('assignment_resource', 'assignment_id', $assignments->pluck('assignment_id'));
+        $submissions = StudentSubmission::query()
+            ->where('student_id', $studentId)
+            ->whereIn('assignment_id', $assignments->pluck('assignment_id'))
+            ->orderBy('submitted_at')
+            ->get()
+            ->keyBy('assignment_id');
+        $assignmentRows = $assignments->map(function (Assignment $row) use ($files, $submissions) {
+            $submission = $submissions->get($row->assignment_id);
+            $links = $this->viewLinks($files->get($row->assignment_id, collect()));
+            if ($submission?->answer_file) {
+                $links[] = [
+                    'label' => 'Your answer',
+                    'url' => route('submission.open', $submission),
+                    'target' => '_blank',
+                ];
+            }
+
+            return $this->line([
+                $row->title,
+                $row->teachingAssignment->schoolClass->class_name.' · '.$row->teachingAssignment->subject->name,
+                $row->deadline,
+                $submission?->feedback ?: ($submission ? 'Submitted' : 'Open'),
+            ], [
+                'assignment_id' => $row->assignment_id,
+                'summary' => $row->title,
+            ], $links);
+        });
+        $quizzes = Quiz::query()
+            ->with(['assignment.schoolClass', 'assignment.subject'])
+            ->where('lifecycle_state', 'published')
+            ->whereIn('teaching_assignment_id', $teachingIds())
+            ->orderBy('title')
+            ->get()
+            ->map(fn (Quiz $quiz) => $this->line([
+                $quiz->title,
+                $quiz->assignment->schoolClass->class_name.' · '.$quiz->assignment->subject->name,
+            ], [], [[
+                'label' => 'Answer',
+                'url' => route('student.quiz', $quiz),
+            ]]));
+
+        return $this->table('Student', 'Activities', '', [], [], null, [
+            ['title' => 'Assignments', 'headers' => ['Assignment', 'Class and subject', 'Deadline', 'Status'], 'rows' => $assignmentRows],
+            ['title' => 'Quizzes', 'headers' => ['Quiz', 'Class and subject'], 'rows' => $quizzes],
+        ]);
     }
 
     public function studentQuizzes(): View
@@ -921,28 +1016,21 @@ class SchoolController extends Controller
 
             return [$name, $date, $day['finalized'].' / '.$day['lessons'], $day['partial'] ? 'Partial day' : 'Complete or no lessons'];
         });
-        $attendance = AttendanceRecord::query()->with(['student.profile.person', 'lesson.assignment.subject'])
-            ->whereIn('student_id', $studentIds)
-            ->where('validation_state', 'finalized')
-            ->orderBy('lesson_start_snapshot')
-            ->get()->map(fn (AttendanceRecord $row) => [
-                $row->student->profile->person->preferred_name,
-                $row->lesson->assignment->subject->name,
-                $row->lesson_start_snapshot,
-                ucfirst($row->status),
-            ]);
-        $results = Grade::query()->with(['student.profile.person', 'assessment.assignment.subject'])
+        $results = Grade::query()->with(['student.profile.person', 'assessment.assignment.subject', 'assessment.assignment.schoolClass.year'])
             ->whereIn('student_id', $studentIds)
             ->whereHas('release', fn ($query) => $query->where('status', 'released'))
             ->get()->map(fn (Grade $row) => [
                 $row->student->profile->person->preferred_name,
+                $row->assessment->assignment->schoolClass->year->label ?? '—',
+                $row->assessment->assignment->schoolClass->class_name,
                 $row->assessment->assignment->subject->name,
+                $row->assessment->name,
+                $this->assessmentType($row->assessment->assessment_type),
                 $row->value,
             ]);
         $classIds = Enrollment::query()->whereIn('student_id', $studentIds)->where('status', 'active')->pluck('class_id');
-        $timetable = ScheduledLesson::query()->with('assignment.subject')->where('published', 1)
-            ->whereHas('assignment', fn ($query) => $query->whereIn('class_id', $classIds))
-            ->orderBy('starts_at')->get()->map(fn (ScheduledLesson $row) => [$row->starts_at, $row->assignment->subject->name]);
+        $timetable = WeekTimetable::make($this->lessonsForWeek(false, true, $classIds), true, false, false);
+        $timetable['download'] = route('guardian.timetable.pdf', array_filter(['child' => request('child')]));
         $announcements = Announcement::query()->where('published', 1)->orderByDesc('published_at')->get()
             ->map(fn (Announcement $row) => [$row->title, $row->audience, $row->published_at]);
         return view('pages.show', [
@@ -952,9 +1040,8 @@ class SchoolController extends Controller
             'note' => 'Daily summary counts finalized lessons and marks a partial day when a published lesson is still open.',
             'sections' => [
                 ['title' => 'Daily summary', 'headers' => ['Child', 'Date', 'Finalized lessons', 'Day'], 'rows' => $summary],
-                ['title' => 'Finalized attendance', 'headers' => ['Child', 'Lesson', 'When', 'Attendance'], 'rows' => $attendance],
-                ['title' => 'Released results', 'headers' => ['Child', 'Subject', 'Grade / 20'], 'rows' => $results],
-                ['title' => 'Published timetable', 'headers' => ['When', 'Subject'], 'rows' => $timetable],
+                ['title' => 'Released results', 'headers' => ['Child', 'Year', 'Class', 'Subject', 'Assessment', 'Type', 'Grade / 20'], 'rows' => $results],
+                ['title' => 'Published timetable', 'note' => 'Sunday to Thursday, 08:00 to 17:00, with a break at 12:00.', 'timetable' => $timetable],
                 ['title' => 'Announcements', 'headers' => ['Title', 'Audience', 'Published'], 'rows' => $announcements],
             ],
             'forms' => [[
@@ -974,23 +1061,44 @@ class SchoolController extends Controller
 
     public function notifications(): View
     {
-        $rows = Notification::query()->with('attendance.lesson.assignment.subject', 'attendance.lesson.assignment.schoolClass')
+        $rows = Notification::query()->with([
+            'attendance.student.profile.person',
+            'attendance.lesson.assignment.subject',
+            'attendance.lesson.assignment.schoolClass',
+        ])
             ->where('account_id', $this->account()->account_id)
             ->where('superseded', 0)
             ->orderByDesc('created_at')
-            ->get()->map(fn (Notification $row) => $this->line([
-                ucfirst($row->notification_type),
-                $row->attendance?->lesson->assignment->subject->name.' · '.$row->attendance?->lesson->assignment->schoolClass->class_name,
-                $row->read_at ? 'Read' : 'Unread',
-                $row->created_at,
-            ], $row->read_at ? [] : [
-                'notification_id' => $row->notification_id,
-                'id' => $row->notification_id,
-                'kind' => 'notification',
-                'summary' => ucfirst($row->notification_type),
-            ]));
+            ->get()->map(function (Notification $row) {
+                $lesson = $row->attendance?->lesson;
+                $assignment = $lesson?->assignment;
+                $child = $row->attendance?->student?->profile?->person?->preferred_name ?? '—';
+                $subject = $assignment?->subject?->name ?? '—';
+                $class = $assignment?->schoolClass?->class_name ?? '—';
+                $type = match ($row->notification_type) {
+                    'absence' => 'Absent',
+                    'lateness' => 'Late',
+                    default => 'Notice',
+                };
+                $summary = collect([$child, $subject, $class, $type])->reject(fn (string $part) => $part === '—')->implode(' · ');
 
-        return $this->table('Parent / Guardian', 'Notifications', 'Current alerts for your linked child. Superseded alerts stay in the audit history.', ['Notification', 'Class', 'State', 'Created'], $rows);
+                return $this->line([
+                    $child,
+                    $subject,
+                    $class,
+                    $lesson?->starts_at ?? '—',
+                    $type,
+                    $row->read_at ? 'Read' : 'Unread',
+                    $row->created_at,
+                ], $row->read_at ? [] : [
+                    'notification_id' => $row->notification_id,
+                    'id' => $row->notification_id,
+                    'kind' => 'notification',
+                    'summary' => $summary !== '' ? $summary : $type,
+                ]);
+            });
+
+        return $this->table('Parent / Guardian', 'Notifications', 'Current alerts for your linked child. Superseded alerts stay in the audit history.', ['Child', 'Subject', 'Class', 'When', 'Notification', 'State', 'Created'], $rows);
     }
 
     public function readNotice(Request $request)
@@ -1107,35 +1215,106 @@ class SchoolController extends Controller
         abort_unless($this->assignmentIds()->contains($quiz->teaching_assignment_id), 403);
     }
 
-    private function lessonRows(bool $mine, bool $hideTeacher = false)
+    private function linkedFiles(string $table, string $key, $ids)
     {
-        $query = ScheduledLesson::query()->with(['assignment.subject', 'assignment.schoolClass', 'assignment.teacher.staff.profile.person'])->orderBy('starts_at');
+        if ($ids->isEmpty()) {
+            return collect();
+        }
+
+        return DB::table($table)
+            ->join('digital_resource', 'digital_resource.resource_id', '=', $table.'.resource_id')
+            ->where('digital_resource.status', 'published')
+            ->whereIn($table.'.'.$key, $ids)
+            ->orderBy('digital_resource.title')
+            ->get([$table.'.'.$key.' as owner_id', 'digital_resource.resource_id', 'digital_resource.title'])
+            ->groupBy('owner_id');
+    }
+
+    private function viewLinks($files): array
+    {
+        return $files->map(fn ($file) => [
+            'label' => $files->count() === 1 ? 'View' : $file->title,
+            'url' => route('library.open', $file->resource_id),
+            'target' => '_blank',
+        ])->all();
+    }
+
+    private function lessonsForWeek(bool $mine = false, bool $publishedOnly = false, $classIds = null, bool $withTeacher = false)
+    {
+        $with = ['assignment.subject', 'assignment.schoolClass'];
+        if ($withTeacher) {
+            $with[] = 'assignment.teacher.staff.profile.person';
+        }
+        $query = ScheduledLesson::query()->with($with)->orderBy('starts_at');
         if ($mine) {
             $query->whereIn('assignment_id', $this->assignmentIds());
         }
+        if ($publishedOnly) {
+            $query->where('published', 1);
+        }
+        if ($classIds !== null) {
+            $query->whereIn('assignment_id', TeachingAssignment::query()->whereIn('class_id', $classIds)->select('assignment_id'));
+        }
 
-        return $query->get()->map(function (ScheduledLesson $row) use ($hideTeacher) {
-            $cells = [
-                $row->starts_at,
-                $row->assignment->schoolClass->class_name,
-                $row->assignment->subject->name,
-            ];
-            if (! $hideTeacher) {
-                $cells[] = $row->assignment->teacher->staff->profile->person->preferred_name;
-            }
-            $cells[] = $row->published ? 'Published' : 'Draft';
-            $bind = [
-                'lesson_id' => $row->lesson_id,
-                'summary' => $row->assignment->schoolClass->class_name.' · '.$row->assignment->subject->name,
-                'starts_at' => str_replace(' ', 'T', substr((string) $row->starts_at, 0, 16)),
-                'ends_at' => str_replace(' ', 'T', substr((string) $row->ends_at, 0, 16)),
-            ];
-            if (! $row->published) {
-                $bind['draft_lesson_id'] = $row->lesson_id;
-            }
+        return $query->get();
+    }
 
-            return $this->line($cells, $bind);
-        });
+    public function timetablePdf()
+    {
+        return $this->timetableFile(WeekTimetable::make($this->lessonsForWeek(false, false, null, true), true, true, true));
+    }
+
+    public function teacherTimetablePdf()
+    {
+        return $this->timetableFile(WeekTimetable::make($this->lessonsForWeek(true), true, false, true));
+    }
+
+    public function studentTimetablePdf()
+    {
+        return $this->timetableFile(WeekTimetable::make($this->lessonsForWeek(false, true, $this->activeClassIds()), false, false, false));
+    }
+
+    public function guardianTimetablePdf()
+    {
+        $studentIds = $this->linkedStudentIds();
+        $child = request('child');
+        if ($child !== null && $studentIds->contains($child)) {
+            $studentIds = collect([$child]);
+        }
+        $classIds = Enrollment::query()->whereIn('student_id', $studentIds)->where('status', 'active')->pluck('class_id');
+
+        return $this->timetableFile(WeekTimetable::make($this->lessonsForWeek(false, true, $classIds), true, false, false));
+    }
+
+    private function weekView(string $role, string $title, string $lead, $lessons, bool $withClass, bool $withTeacher, bool $withState): View
+    {
+        $grid = WeekTimetable::make($lessons, $withClass, $withTeacher, $withState);
+        $downloads = [
+            'admin.timetable' => 'admin.timetable.pdf',
+            'teacher.timetable' => 'teacher.timetable.pdf',
+            'student.timetable' => 'student.timetable.pdf',
+        ];
+        $current = request()->route()?->getName();
+        if (isset($downloads[$current])) {
+            $grid['download'] = route($downloads[$current]);
+        }
+
+        return view('pages.show', [
+            'role' => $role,
+            'title' => $title,
+            'lead' => $lead,
+            'note' => 'Sunday to Thursday, 08:00 to 17:00, with a break at 12:00.',
+            'timetable' => $grid,
+            'forms' => Forms::for(request()->route()?->getName()),
+        ]);
+    }
+
+    private function timetableFile(array $grid)
+    {
+        return response(TimetablePdf::make($grid), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="timetable.pdf"',
+        ]);
     }
 
     private function libraryTable(string $role, bool $publishedOnly = false): View
@@ -1182,12 +1361,144 @@ class SchoolController extends Controller
 
     private function menu(string $role, string $title, string $lead, array $links): View
     {
+        $key = $role === 'Parent / Guardian' ? 'Parent/Guardian' : $role;
+
         return view('pages.show', [
             'role' => $role,
             'title' => $title,
             'lead' => $lead,
+            'stats' => $this->roleStats($key),
             'workspaces' => array_map(fn ($link) => ['label' => $link[0], 'url' => $link[1]], $links),
         ]);
+    }
+
+    private function orderedRoles()
+    {
+        $order = [
+            'Super Administrator',
+            'School Principal',
+            'Administrative Staff',
+            'Financial Staff',
+            'Digital Library Manager',
+            'Teacher',
+            'Student',
+            'Parent/Guardian',
+        ];
+        $names = $this->account()->roles->pluck('role_name');
+
+        return collect($order)->filter(fn (string $role) => $names->contains($role))->values();
+    }
+
+    /**
+     * @return list<array{label: string, value: int|string, icon: string, tone: string}>
+     */
+    private function roleStats(string $role): array
+    {
+        $card = fn (string $label, int|string $value, string $icon, string $tone) => [
+            'label' => $label, 'value' => $value, 'icon' => $icon, 'tone' => $tone,
+        ];
+
+        return match ($role) {
+            'Super Administrator' => $this->accountStats($card),
+            'School Principal' => [
+                $card('Corrections waiting', FinancialCorrectionRequest::query()->where('approval_state', 'pending')->count(), 'bx-task', 'warning'),
+                $card('Payroll waiting', PayrollRecord::query()->where('state', 'pending_approval')->count(), 'bx-money', 'primary'),
+                $card('Announcements', Announcement::query()->where('published', 1)->count(), 'bxs-megaphone', 'info'),
+                $card('Classes', SchoolClass::query()->count(), 'bx-buildings', 'secondary'),
+            ],
+            'Administrative Staff' => $this->registrarStats($card),
+            'Financial Staff' => [
+                $card('Fees', StudentFee::query()->count(), 'bx-receipt', 'primary'),
+                $card('Payments', StudentPayment::query()->count(), 'bx-wallet', 'success'),
+                $card('Payroll waiting', PayrollRecord::query()->where('state', 'pending_approval')->count(), 'bx-money', 'warning'),
+                $card('Corrections waiting', FinancialCorrectionRequest::query()->where('approval_state', 'pending')->count(), 'bx-task', 'info'),
+            ],
+            'Digital Library Manager' => $this->libraryStats($card),
+            'Teacher' => $this->teacherStats($card),
+            'Student' => $this->studentStats($card),
+            'Parent/Guardian' => $this->guardianStats($card),
+            default => [],
+        };
+    }
+
+    private function accountStats(\Closure $card): array
+    {
+        $row = Account::query()
+            ->selectRaw("count(*) as total, sum(account_status = 'active') as active, sum(account_status = 'pending') as pending")
+            ->first();
+
+        return [
+            $card('Accounts', (int) $row->total, 'bx-user', 'primary'),
+            $card('Active accounts', (int) $row->active, 'bx-user-check', 'success'),
+            $card('Pending accounts', (int) $row->pending, 'bx-user-x', 'warning'),
+            $card('Retention rules', DataRetentionRule::query()->count(), 'bx-archive', 'info'),
+        ];
+    }
+
+    private function registrarStats(\Closure $card): array
+    {
+        $start = now()->startOfDay();
+
+        return [
+            $card('Students', Student::query()->where('student_status', 'active')->count(), 'bx-group', 'primary'),
+            $card('Classes', SchoolClass::query()->count(), 'bx-buildings', 'info'),
+            $card('Draft lessons', ScheduledLesson::query()->where('published', 0)->count(), 'bx-calendar', 'warning'),
+            $card('Entries today', SchoolEntryEvent::query()->where('occurred_at', '>=', $start)->where('occurred_at', '<', $start->copy()->addDay())->count(), 'bx-door-open', 'secondary'),
+        ];
+    }
+
+    private function libraryStats(\Closure $card): array
+    {
+        $row = DigitalResource::query()
+            ->selectRaw("sum(status = 'published') as published, sum(status = 'draft') as draft, sum(status = 'verified') as verified, count(*) as total")
+            ->first();
+
+        return [
+            $card('Published resources', (int) $row->published, 'bx-book-open', 'success'),
+            $card('Draft resources', (int) $row->draft, 'bx-edit', 'warning'),
+            $card('Verified resources', (int) $row->verified, 'bx-check-shield', 'info'),
+            $card('Resources', (int) $row->total, 'bx-library', 'primary'),
+        ];
+    }
+
+    private function teacherStats(\Closure $card): array
+    {
+        $teacherId = $this->profile('teacher')->profile_id;
+        $assignments = fn () => TeachingAssignment::query()->where('teacher_id', $teacherId)->select('assignment_id');
+
+        return [
+            $card('My classes', TeachingAssignment::query()->where('teacher_id', $teacherId)->distinct()->count('class_id'), 'bx-buildings', 'primary'),
+            $card('My lessons', ScheduledLesson::query()->whereIn('assignment_id', $assignments())->count(), 'bx-calendar', 'info'),
+            $card('Open attendance', AttendanceRecord::query()->where('validation_state', 'draft')->whereIn('scheduled_lesson_id', ScheduledLesson::query()->whereIn('assignment_id', $assignments())->select('lesson_id'))->count(), 'bx-time-five', 'warning'),
+        ];
+    }
+
+    private function studentStats(\Closure $card): array
+    {
+        $studentId = $this->profile('student')->profile_id;
+        $classIds = Enrollment::query()->where('student_id', $studentId)->where('status', 'active')->pluck('class_id');
+        $className = SchoolClass::query()->whereIn('class_id', $classIds)->orderBy('class_name')->pluck('class_name')->join(', ');
+
+        return [
+            $card('My class', $className !== '' ? $className : '—', 'bx-buildings', 'primary'),
+            $card('Released grades', Grade::query()->where('student_id', $studentId)->whereHas('release', fn ($query) => $query->where('status', 'released'))->count(), 'bx-spreadsheet', 'success'),
+            $card('My attendance', AttendanceRecord::query()->where('student_id', $studentId)->where('validation_state', 'finalized')->count(), 'bx-check-circle', 'info'),
+        ];
+    }
+
+    private function guardianStats(\Closure $card): array
+    {
+        $studentIds = GuardianLink::query()
+            ->where('guardian_profile_id', $this->profile('parent_guardian')->profile_id)
+            ->where('active', 1)
+            ->pluck('student_profile_id');
+
+        return [
+            $card('Children', $studentIds->count(), 'bx-group', 'primary'),
+            $card('Unread alerts', count(Inbox::for($this->account())), 'bx-bell', 'warning'),
+            $card('Released grades', Grade::query()->whereIn('student_id', $studentIds)->whereHas('release', fn ($query) => $query->where('status', 'released'))->count(), 'bx-spreadsheet', 'success'),
+            $card('Absences', AttendanceRecord::query()->whereIn('student_id', $studentIds)->where('validation_state', 'finalized')->where('status', 'absent')->count(), 'bx-user-x', 'info'),
+        ];
     }
 
     private function activityLine(string $title, string $classSubject, bool $published, string $idKey, string $id, string $draftKey, string $linkKey, $resources, $linkedIds, ?string $deadline = null): array

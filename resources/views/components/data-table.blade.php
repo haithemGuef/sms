@@ -76,7 +76,7 @@
                                     </button>
                                     <div class="dropdown-menu dropdown-menu-end">
                                         @foreach ($links as $link)
-                                            <a class="dropdown-item" href="{{ $link['url'] }}">{{ __($link['label']) }}</a>
+                                            <a class="dropdown-item" href="{{ $link['url'] }}" @if (! empty($link['target'])) target="{{ $link['target'] }}" rel="noopener" @endif>{{ __($link['label']) }}</a>
                                         @endforeach
                                         @forelse ($rowForms as $form)
                                             <button

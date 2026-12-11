@@ -28,6 +28,9 @@ Route::middleware('sms.auth')->group(function () {
     Route::post('/notifications/read', [SchoolController::class, 'readNotice'])->name('notifications.read');
     Route::post('/notifications/read-all', [SchoolController::class, 'readAllNotices'])->name('notifications.read-all');
     Route::get('/resources/{resource}/file', [LearningController::class, 'open'])->name('library.open');
+    Route::middleware('sms.role:Teacher,Student')->group(function () {
+        Route::get('/submissions/{submission}/file', [LearningController::class, 'openSubmission'])->name('submission.open');
+    });
 
     Route::middleware('sms.role:Super Administrator')->group(function () {
         Route::get('/super-administrator', [SchoolController::class, 'superAdministrator'])->name('super.home');
@@ -71,6 +74,7 @@ Route::middleware('sms.auth')->group(function () {
         Route::get('/administrative/structure/assignments', [SchoolController::class, 'assignments'])->name('admin.structure.assignments');
         Route::get('/administrative/enrollment', [SchoolController::class, 'enrollment'])->name('admin.enrollment');
         Route::get('/administrative/timetable', [SchoolController::class, 'timetable'])->name('admin.timetable');
+        Route::get('/administrative/timetable/download', [SchoolController::class, 'timetablePdf'])->name('admin.timetable.pdf');
         Route::get('/administrative/school-entry', [SchoolController::class, 'schoolEntry'])->name('admin.entry');
         Route::get('/administrative/results', [SchoolController::class, 'results'])->name('admin.results');
 
@@ -128,6 +132,7 @@ Route::middleware('sms.auth')->group(function () {
     Route::middleware('sms.role:Teacher')->group(function () {
         Route::get('/teacher', [SchoolController::class, 'teacher'])->name('teacher.home');
         Route::get('/teacher/timetable', [SchoolController::class, 'teacherTimetable'])->name('teacher.timetable');
+        Route::get('/teacher/timetable/download', [SchoolController::class, 'teacherTimetablePdf'])->name('teacher.timetable.pdf');
         Route::get('/teacher/grades', [SchoolController::class, 'teacherGrades'])->name('teacher.grades');
         Route::get('/teacher/grades/{assessment}', [SchoolController::class, 'teacherAssessment'])->name('teacher.grades.show');
         Route::get('/teacher/attendance', [SchoolController::class, 'teacherAttendance'])->name('teacher.attendance');
@@ -166,9 +171,12 @@ Route::middleware('sms.auth')->group(function () {
     Route::middleware('sms.role:Student')->group(function () {
         Route::get('/student', [SchoolController::class, 'student'])->name('student.home');
         Route::get('/student/timetable', [SchoolController::class, 'studentTimetable'])->name('student.timetable');
+        Route::get('/student/timetable/download', [SchoolController::class, 'studentTimetablePdf'])->name('student.timetable.pdf');
         Route::get('/student/results', [SchoolController::class, 'studentResults'])->name('student.results');
+        Route::get('/student/results/report', [SchoolController::class, 'studentReport'])->name('student.results.pdf');
         Route::get('/student/attendance', [SchoolController::class, 'studentAttendance'])->name('student.attendance');
         Route::get('/student/learning', [SchoolController::class, 'studentLearning'])->name('student.learning');
+        Route::get('/student/learning/activities', [SchoolController::class, 'studentActivities'])->name('student.learning.activities');
         Route::get('/student/quizzes', [SchoolController::class, 'studentQuizzes'])->name('student.quizzes');
         Route::get('/student/quizzes/{quiz}', [SchoolController::class, 'studentQuiz'])->name('student.quiz');
         Route::get('/student/library', [SchoolController::class, 'studentLibrary'])->name('student.library');
@@ -179,6 +187,7 @@ Route::middleware('sms.auth')->group(function () {
     Route::middleware('sms.role:Parent/Guardian')->group(function () {
         Route::get('/guardian', [SchoolController::class, 'guardian'])->name('guardian.home');
         Route::get('/guardian/family', [SchoolController::class, 'family'])->name('guardian.family');
+        Route::get('/guardian/timetable/download', [SchoolController::class, 'guardianTimetablePdf'])->name('guardian.timetable.pdf');
         Route::get('/guardian/notifications', [SchoolController::class, 'notifications'])->name('guardian.notifications');
     });
 

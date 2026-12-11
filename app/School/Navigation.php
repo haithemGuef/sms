@@ -68,7 +68,6 @@ class Navigation
                     self::link('Grades', 'teacher.grades', 'bx-edit', 'teacher.grades*'),
                     self::link('Attendance', 'teacher.attendance', 'bx-check-circle', 'teacher.attendance*'),
                     self::link('Learning', 'teacher.learning', 'bx-laptop', 'teacher.learning*'),
-                    self::link('Quizzes', 'teacher.quizzes', 'bx-help-circle', 'teacher.quiz*'),
                     self::link('Library', 'teacher.library', 'bx-library'),
                 ],
             ],
@@ -79,9 +78,10 @@ class Navigation
                 'links' => [
                     self::link('Timetable', 'student.timetable', 'bx-calendar'),
                     self::link('Results', 'student.results', 'bx-award'),
-                    self::link('Attendance', 'student.attendance', 'bx-check-circle'),
-                    self::link('Learning', 'student.learning', 'bx-laptop'),
-                    self::link('Quizzes', 'student.quizzes', 'bx-help-circle', 'student.quiz*'),
+                    self::link('Learning', 'student.learning', 'bx-laptop', 'student.learning*', [
+                        ['label' => 'Lessons', 'route' => 'student.learning', 'query' => []],
+                        ['label' => 'Activities', 'route' => 'student.learning.activities', 'query' => []],
+                    ]),
                     self::link('Library', 'student.library', 'bx-library'),
                 ],
             ],

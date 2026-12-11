@@ -290,6 +290,7 @@ class LearningController extends Controller
     {
         $data = $request->validate([
             'assignment_id' => ['required', 'exists:assignment,assignment_id'],
+            'answer' => ['required', 'file', 'max:20480'],
         ]);
 
         $assignment = Assignment::query()->findOrFail($data['assignment_id']);
@@ -297,15 +298,35 @@ class LearningController extends Controller
             throw ValidationException::withMessages(['form' => 'This assignment is not published.']);
         }
 
+        $upload = $request->file('answer');
+        $extension = $upload->getClientOriginalExtension();
+        $stored = $upload->storeAs('answers', (string) Str::uuid().($extension !== '' ? '.'.$extension : ''));
         $studentId = $this->studentId();
         Save::run(fn () => StudentSubmission::query()->create([
             'submission_id' => (string) Str::uuid(),
             'assignment_id' => $assignment->assignment_id,
             'student_id' => $studentId,
             'submitted_at' => now(),
+            'answer_file' => $stored,
         ]));
 
         return back()->with('status', 'Homework submitted.');
+    }
+
+    public function openSubmission(StudentSubmission $submission)
+    {
+        $account = Auditor::account();
+        $studentId = $account->profiles->firstWhere('profile_kind', 'student')?->profile_id;
+        $teacherId = $account->profiles->firstWhere('profile_kind', 'teacher')?->profile_id;
+        $owns = $studentId !== null && $submission->student_id === $studentId;
+        $teaches = $teacherId !== null && TeachingAssignment::query()
+            ->where('teacher_id', $teacherId)
+            ->whereIn('assignment_id', Assignment::query()->where('assignment_id', $submission->assignment_id)->select('teaching_assignment_id'))
+            ->exists();
+        abort_unless($owns || $teaches, 403);
+        abort_unless($submission->answer_file && Storage::exists($submission->answer_file), 404);
+
+        return Storage::response($submission->answer_file, basename($submission->answer_file));
     }
 
     public function storeQuiz(Request $request)

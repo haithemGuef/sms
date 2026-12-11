@@ -7,9 +7,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 /**
- * Volume data for the current year, on top of the sample staff accounts.
+ * Volume data for the current year, on top of the staff accounts.
  * Students sign in as s201@example.test through s310@example.test with Student-2026.
  * Class guardians sign in as parent.1am1@example.test (and 2am1, 2am2, 3am1, 4am1) with Parent-2026.
+ * Samira B. is linked to the first four students in 1AM1. Amina S. is linked to the first four in 2AM1.
  */
 class SchoolVolumeSeeder extends Seeder
 {
@@ -20,6 +21,10 @@ class SchoolVolumeSeeder extends Seeder
     private const GUARDIAN_ROLE = '40000000-0000-4000-8000-000000000007';
 
     private const PRINCIPAL_ACCOUNT = '20000000-0000-4000-8000-000000000002';
+
+    private const SAMIRA = '30000000-0000-4000-8000-00000000000b';
+
+    private const AMINA_GUARDIAN = '30000000-0000-4000-8000-000000000017';
 
     public function run(): void
     {
@@ -566,6 +571,24 @@ class SchoolVolumeSeeder extends Seeder
                     'guardian_profile_id' => $profile,
                     'student_profile_id' => $student['profile_id'],
                     'verification_evidence_ref' => 'register:'.$class['class_name'],
+                    'verified_by_account_id' => self::PRINCIPAL_ACCOUNT,
+                    'verified_at' => '2026-09-06 09:00:00',
+                    'active' => 1,
+                    'revoked_at' => null,
+                ];
+                $linkN++;
+            }
+        }
+        foreach ([self::SAMIRA => 0, self::AMINA_GUARDIAN => 1] as $guardian => $classIndex) {
+            foreach ($students as $student) {
+                if ($student['class_index'] !== $classIndex || $student['name_index'] > 3) {
+                    continue;
+                }
+                $links[] = [
+                    'link_id' => $this->id('a2d00000', $linkN),
+                    'guardian_profile_id' => $guardian,
+                    'student_profile_id' => $student['profile_id'],
+                    'verification_evidence_ref' => 'register:'.$classes[$classIndex]['class_name'],
                     'verified_by_account_id' => self::PRINCIPAL_ACCOUNT,
                     'verified_at' => '2026-09-06 09:00:00',
                     'active' => 1,
