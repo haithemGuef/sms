@@ -648,6 +648,7 @@
     "This student is not enrolled in that class on this date.": "هذا التلميذ غير مسجل في هذا القسم في هذا التاريخ.",
     "This assignment no longer accepts answers.": "لم يعد هذا الواجب يقبل الإجابات.",
     "A rejected quiz stays rejected.": "يبقى الاختبار المرفوض مرفوضاً.",
+    "A published quiz cannot be approved or rejected again.": "لا يمكن قبول اختبار منشور أو رفضه من جديد.",
     "That result is not for this quiz.": "هذه النتيجة لا تخص هذا الاختبار.",
     "That answer is not one of this question's options.": "هذه الإجابة ليست من خيارات هذا السؤال.",
     "This student is not enrolled for this quiz.": "هذا التلميذ غير مسجل لهذا الاختبار.",

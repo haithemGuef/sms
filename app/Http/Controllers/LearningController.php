@@ -453,8 +453,11 @@ class LearningController extends Controller
         if ($quiz->origin !== 'ai_draft') {
             throw ValidationException::withMessages(['form' => 'Approval applies to an AI draft. A manual quiz is published by the teacher.']);
         }
-        if (in_array($quiz->lifecycle_state, ['rejected', 'published'], true)) {
+        if ($quiz->lifecycle_state === 'rejected') {
             throw ValidationException::withMessages(['form' => 'A rejected quiz stays rejected.']);
+        }
+        if ($quiz->lifecycle_state === 'published') {
+            throw ValidationException::withMessages(['form' => 'A published quiz cannot be approved or rejected again.']);
         }
 
         $payload = ['lifecycle_state' => $data['decision']];
