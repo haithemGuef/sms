@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Assignment;
 use App\Models\DigitalResource;
+use App\Models\Enrollment;
 use App\Models\LessonContent;
 use App\Models\MinistryResourceCheck;
 use App\Models\Quiz;
@@ -290,18 +291,33 @@ class LearningController extends Controller
     {
         $data = $request->validate([
             'assignment_id' => ['required', 'exists:assignment,assignment_id'],
-            'answer' => ['required', 'file', 'max:20480'],
+            'answer' => ['required', 'file', 'max:20480', 'mimes:'.config('sms.submission_mimes')],
         ]);
 
-        $assignment = Assignment::query()->findOrFail($data['assignment_id']);
+        $assignment = Assignment::query()->with('teachingAssignment')->findOrFail($data['assignment_id']);
         if (! $assignment->published) {
             throw ValidationException::withMessages(['form' => 'This assignment is not published.']);
+        }
+        $teaching = $assignment->teachingAssignment;
+        $studentId = $this->studentId();
+        $enrolled = Enrollment::query()
+            ->where('student_id', $studentId)
+            ->where('class_id', $teaching->class_id)
+            ->where('academic_year_id', $teaching->academic_year_id)
+            ->where('status', 'active')
+            ->where('start_date', '<=', now()->toDateString())
+            ->where(fn ($query) => $query->whereNull('end_date')->orWhere('end_date', '>=', now()->toDateString()))
+            ->exists();
+        if (! $enrolled) {
+            throw ValidationException::withMessages(['form' => 'This student is not enrolled in that class on this date.']);
+        }
+        if (config('sms.late_submission') === 'reject' && $assignment->deadline !== null && now()->gt($assignment->deadline)) {
+            throw ValidationException::withMessages(['form' => 'This assignment no longer accepts answers.']);
         }
 
         $upload = $request->file('answer');
         $extension = $upload->getClientOriginalExtension();
         $stored = $upload->storeAs('answers', (string) Str::uuid().($extension !== '' ? '.'.$extension : ''));
-        $studentId = $this->studentId();
         Save::run(fn () => StudentSubmission::query()->create([
             'submission_id' => (string) Str::uuid(),
             'assignment_id' => $assignment->assignment_id,
@@ -437,6 +453,9 @@ class LearningController extends Controller
         if ($quiz->origin !== 'ai_draft') {
             throw ValidationException::withMessages(['form' => 'Approval applies to an AI draft. A manual quiz is published by the teacher.']);
         }
+        if (in_array($quiz->lifecycle_state, ['rejected', 'published'], true)) {
+            throw ValidationException::withMessages(['form' => 'A rejected quiz stays rejected.']);
+        }
 
         $payload = ['lifecycle_state' => $data['decision']];
         if ($data['decision'] === 'approved') {
@@ -466,8 +485,20 @@ class LearningController extends Controller
     public function attempt(Request $request, Quiz $quiz)
     {
         abort_unless($quiz->lifecycle_state === 'published', 403);
-        $quiz->load('questions.options');
+        $quiz->load('questions.options', 'assignment');
         $studentId = $this->studentId();
+        $teaching = $quiz->assignment;
+        $enrolled = Enrollment::query()
+            ->where('student_id', $studentId)
+            ->where('class_id', $teaching->class_id)
+            ->where('academic_year_id', $teaching->academic_year_id)
+            ->where('status', 'active')
+            ->where('start_date', '<=', now()->toDateString())
+            ->where(fn ($query) => $query->whereNull('end_date')->orWhere('end_date', '>=', now()->toDateString()))
+            ->exists();
+        if (! $enrolled) {
+            throw ValidationException::withMessages(['form' => 'This student is not enrolled for this quiz.']);
+        }
 
         Save::run(function () use ($request, $quiz, $studentId) {
             $attempt = QuizAttempt::query()->create([
@@ -479,7 +510,10 @@ class LearningController extends Controller
             $correct = 0;
             foreach ($quiz->questions as $question) {
                 $optionId = $request->input('question_'.$question->question_id);
-                $option = $question->options->firstWhere('option_id', $optionId);
+                $option = $optionId ? $question->options->firstWhere('option_id', $optionId) : null;
+                if ($optionId && $option === null) {
+                    throw ValidationException::withMessages(['form' => 'That answer is not one of this question\'s options.']);
+                }
                 DB::table('quiz_response')->insert([
                     'attempt_id' => $attempt->attempt_id,
                     'question_id' => $question->question_id,
@@ -505,7 +539,14 @@ class LearningController extends Controller
     {
         $this->ownAssignment($quiz->teaching_assignment_id);
         $data = $request->validate(['result_id' => ['required', 'exists:quiz_result,result_id']]);
-        QuizResult::query()->findOrFail($data['result_id'])->update(['released' => 1]);
+        $result = QuizResult::query()
+            ->where('result_id', $data['result_id'])
+            ->whereHas('attempt', fn ($query) => $query->where('quiz_id', $quiz->quiz_id))
+            ->first();
+        if ($result === null) {
+            throw ValidationException::withMessages(['form' => 'That result is not for this quiz.']);
+        }
+        $result->update(['released' => 1]);
 
         return back()->with('status', 'Quiz result released.');
     }

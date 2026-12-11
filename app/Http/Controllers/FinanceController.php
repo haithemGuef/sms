@@ -150,15 +150,36 @@ class FinanceController extends Controller
         ]);
 
         $correction = FinancialCorrectionRequest::query()->findOrFail($data['request_id']);
-        $payload = ['approval_state' => $data['decision']];
-        if ($data['decision'] === 'approved') {
-            $payload['approved_by_account_id'] = Auditor::account()->account_id;
-            $payload['approved_at'] = now();
+        if ($correction->approval_state !== 'pending') {
+            throw ValidationException::withMessages(['form' => 'That correction was already decided.']);
         }
-        $correction->update($payload);
-        Auditor::write('finance.correction', 'financial_correction_request', $correction->request_id, $data['decision']);
+        if ($data['decision'] === 'approved' && ! $this->proposedAmountFits($correction)) {
+            throw ValidationException::withMessages(['form' => 'The proposed amount is not valid for that transaction.']);
+        }
 
-        return back()->with('status', 'Correction '.$data['decision'].'. The original amount was not changed.');
+        Save::run(function () use ($correction, $data) {
+            $locked = FinancialCorrectionRequest::query()->where('request_id', $correction->request_id)->lockForUpdate()->first();
+            if ($locked->approval_state !== 'pending') {
+                throw ValidationException::withMessages(['form' => 'That correction was already decided.']);
+            }
+            if ($data['decision'] === 'approved') {
+                $this->applyCorrectionAmount($locked);
+                $locked->update([
+                    'approval_state' => 'approved',
+                    'approved_by_account_id' => Auditor::account()->account_id,
+                    'approved_at' => now(),
+                ]);
+            } else {
+                $locked->update(['approval_state' => 'rejected']);
+            }
+            Auditor::write('finance.correction', 'financial_correction_request', $locked->request_id, $data['decision']);
+        });
+
+        $message = $data['decision'] === 'approved'
+            ? 'Correction approved. The original amount was updated once.'
+            : 'Correction rejected. The original amount was not changed.';
+
+        return back()->with('status', $message);
     }
 
     public function storePayroll(Request $request)
@@ -224,14 +245,29 @@ class FinanceController extends Controller
             ]);
         }
 
-        Save::run(fn () => PayrollPayment::query()->create([
-            'payment_id' => (string) Str::uuid(),
-            'payroll_id' => $payroll->payroll_id,
-            'approval_id' => $payroll->approval->approval_id,
-            'amount' => $data['amount'],
-            'recorded_at' => now(),
-            'recorded_by_account_id' => Auditor::account()->account_id,
-        ]));
+        if (PayrollPayment::query()->where('payroll_id', $payroll->payroll_id)->exists()) {
+            throw ValidationException::withMessages(['form' => 'Salary payment is already recorded for this payroll.']);
+        }
+
+        Save::run(function () use ($data, $payroll) {
+            $approval = PayrollApproval::query()->where('payroll_id', $payroll->payroll_id)->lockForUpdate()->first();
+            if ($approval === null || $approval->status !== 'approved') {
+                throw ValidationException::withMessages([
+                    'form' => 'Salary payment stays blocked until the principal has approved this payroll.',
+                ]);
+            }
+            if (PayrollPayment::query()->where('payroll_id', $payroll->payroll_id)->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages(['form' => 'Salary payment is already recorded for this payroll.']);
+            }
+            PayrollPayment::query()->create([
+                'payment_id' => (string) Str::uuid(),
+                'payroll_id' => $payroll->payroll_id,
+                'approval_id' => $approval->approval_id,
+                'amount' => $data['amount'],
+                'recorded_at' => now(),
+                'recorded_by_account_id' => Auditor::account()->account_id,
+            ]);
+        });
 
         return back()->with('status', 'Salary payment recorded after approval.');
     }
@@ -281,6 +317,28 @@ class FinanceController extends Controller
         ]);
 
         return back()->with('status', 'Announcement published.');
+    }
+
+    private function proposedAmountFits(FinancialCorrectionRequest $correction): bool
+    {
+        $amount = (float) $correction->proposed_value;
+        if ($correction->student_payment_id !== null) {
+            return $amount > 0;
+        }
+
+        return $amount >= 0;
+    }
+
+    private function applyCorrectionAmount(FinancialCorrectionRequest $correction): void
+    {
+        $amount = $correction->proposed_value;
+        if ($correction->student_payment_id !== null) {
+            StudentPayment::query()->where('payment_id', $correction->student_payment_id)->lockForUpdate()->update(['amount' => $amount]);
+        } elseif ($correction->revenue_id !== null) {
+            Revenue::query()->where('revenue_id', $correction->revenue_id)->lockForUpdate()->update(['amount' => $amount]);
+        } elseif ($correction->expense_id !== null) {
+            Expense::query()->where('expense_id', $correction->expense_id)->lockForUpdate()->update(['amount' => $amount]);
+        }
     }
 
     private function payrollNote(string $message): string

@@ -25,6 +25,14 @@ return [
     'ai_model' => env('SMS_AI_MODEL', 'gpt-4o-mini'),
     'ai_url' => env('SMS_AI_URL', 'https://api.openai.com/v1/chat/completions'),
 
+    /*
+    | Late assignment answers stay accepted until the school sets this to
+    | "reject". An empty value does not invent a school-wide rule.
+    */
+    'late_submission' => env('SMS_LATE_SUBMISSION'),
+
+    'submission_mimes' => env('SMS_SUBMISSION_MIMES', 'pdf,jpg,jpeg,png,doc,docx,txt'),
+
     'availability_target' => '99.5% during school hours',
     'recovery_point' => '1 hour',
     'recovery_time' => '4 hours',

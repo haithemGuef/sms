@@ -54,7 +54,11 @@ class AccountController extends Controller
         ]);
 
         $account = Account::query()->findOrFail($data['account_id']);
-        $account->update(['account_status' => $data['account_status']]);
+        $payload = ['account_status' => $data['account_status']];
+        if ($data['account_status'] !== 'active') {
+            $payload['session_generation'] = (int) $account->session_generation + 1;
+        }
+        $account->update($payload);
         Auditor::write('iam.account.manage', 'account', $account->account_id, $data['account_status']);
 
         if ($data['account_status'] !== 'active') {

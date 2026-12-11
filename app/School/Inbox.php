@@ -16,16 +16,13 @@ class Inbox
     public static function read(Account $account, string $kind, string $id): bool
     {
         if ($kind === 'notification') {
-            $updated = Notification::query()
-                ->where('notification_id', $id)
-                ->where('account_id', $account->account_id)
-                ->whereNull('read_at')
-                ->update(['read_at' => now()]);
+            $visible = self::alerts($account)->where('notification_id', $id);
+            if (! $visible->exists()) {
+                return false;
+            }
+            $visible->whereNull('read_at')->update(['read_at' => now()]);
 
-            return $updated === 1 || Notification::query()
-                ->where('notification_id', $id)
-                ->where('account_id', $account->account_id)
-                ->exists();
+            return true;
         }
 
         $visible = Announcement::query()
@@ -43,11 +40,7 @@ class Inbox
 
     public static function readAll(Account $account): void
     {
-        Notification::query()
-            ->where('account_id', $account->account_id)
-            ->where('superseded', 0)
-            ->whereNull('read_at')
-            ->update(['read_at' => now()]);
+        self::alerts($account)->whereNull('read_at')->update(['read_at' => now()]);
 
         $ids = Announcement::query()
             ->where('published', 1)
@@ -74,9 +67,7 @@ class Inbox
             ->limit(8)
             ->get(['announcement_id', 'title', 'body', 'published_at']);
 
-        $alerts = Notification::query()
-            ->where('account_id', $account->account_id)
-            ->where('superseded', 0)
+        $alerts = self::alerts($account)
             ->whereNull('read_at')
             ->orderByDesc('created_at')
             ->limit(8)
@@ -121,6 +112,35 @@ class Inbox
 
             return $item;
         }, array_slice($items, 0, 8));
+    }
+
+    public static function alerts(Account $account)
+    {
+        $studentIds = self::guardianStudentIds($account);
+
+        return Notification::query()
+            ->where('account_id', $account->account_id)
+            ->where('superseded', 0)
+            ->where(function ($query) use ($studentIds) {
+                $query->where('notification_type', 'general')
+                    ->orWhereHas('attendance', fn ($attendance) => $attendance->whereIn('student_id', $studentIds));
+            });
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function guardianStudentIds(Account $account)
+    {
+        $guardianIds = $account->profiles->where('profile_kind', 'parent_guardian')->pluck('profile_id');
+        if ($guardianIds->isEmpty()) {
+            return collect();
+        }
+
+        return GuardianLink::query()
+            ->where('active', 1)
+            ->whereIn('guardian_profile_id', $guardianIds)
+            ->pluck('student_profile_id');
     }
 
     /**

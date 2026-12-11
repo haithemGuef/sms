@@ -35,6 +35,7 @@ class SessionController extends Controller
 
         $request->session()->regenerate();
         $request->session()->put('account_id', $account->account_id);
+        $request->session()->put('session_generation', (int) $account->session_generation);
 
         return redirect()->route('home');
     }

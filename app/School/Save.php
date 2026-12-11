@@ -48,6 +48,7 @@ class Save
             'user_role_one_current' => 'That role is already assigned to this account.',
             'guardian_link_one_active' => 'That guardian is already linked to this student.',
             'correction_one_target' => 'A correction must name exactly one original record.',
+            'payroll_payment_one' => 'Salary payment is already recorded for this payroll.',
         ];
 
         foreach ($known as $needle => $message) {

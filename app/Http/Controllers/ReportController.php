@@ -8,7 +8,9 @@ use App\Models\Grade;
 use App\Models\SchoolClass;
 use App\Models\SchoolStaff;
 use App\Models\StudentPayment;
+use App\School\Auditor;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -60,10 +62,20 @@ class ReportController extends Controller
      */
     private function build(Request $request): array
     {
-        $type = $request->string('type')->toString() ?: 'enrollment';
+        $allowed = self::allowedReportTypes();
+        $type = $request->string('type')->toString();
+        if (! array_key_exists($type, $allowed)) {
+            throw ValidationException::withMessages(['form' => 'That report is not available for this role.']);
+        }
         $from = $request->string('from')->toString() ?: now()->startOfMonth()->toDateString();
         $to = $request->string('to')->toString() ?: now()->endOfMonth()->toDateString();
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) || $from > $to) {
+            throw ValidationException::withMessages(['form' => 'The end date is before the start date.']);
+        }
         $classId = $request->string('class_id')->toString();
+        if ($classId !== '' && ! SchoolClass::query()->where('class_id', $classId)->exists()) {
+            throw ValidationException::withMessages(['form' => 'That class is not in the school.']);
+        }
         $usesClass = ! in_array($type, ['finance', 'staff'], true);
         $scope = __('Whole school');
         if ($usesClass && $classId !== '') {
@@ -108,7 +120,7 @@ class ReportController extends Controller
                     ucfirst(str_replace('_', ' ', (string) $row->profile->profile_kind)),
                     ucfirst((string) $row->employment_status),
                 ]),
-            default => Enrollment::query()->with(['student.profile.person', 'schoolClass'])
+            'enrollment' => Enrollment::query()->with(['student.profile.person', 'schoolClass'])
                 ->where('start_date', '<=', $to)
                 ->where(fn ($query) => $query->whereNull('end_date')->orWhere('end_date', '>=', $from))
                 ->when($classId !== '', fn ($query) => $query->where('class_id', $classId))
@@ -127,14 +139,14 @@ class ReportController extends Controller
             'attendance' => ['Student', 'When', 'Attendance'],
             'finance' => ['Student', 'Fee', 'Amount', 'Method', 'Bank reference'],
             'staff' => ['Name', 'Staff ID', 'Role', 'Employment'],
-            default => ['Student', 'Student ID', 'Class', 'Status', 'Started', 'Ended'],
+            'enrollment' => ['Student', 'Student ID', 'Class', 'Status', 'Started', 'Ended'],
         };
         $copy = match ($type) {
             'academic' => ['Released grades', 'Grades the school has released in the selected dates. Draft grades are excluded.'],
             'attendance' => ['Lesson attendance', 'Finalized lesson attendance in the selected dates. Drafts are excluded.'],
             'finance' => ['Student payments', 'Student payments recorded in the selected dates. The class filter is not used.'],
             'staff' => ['Staff list', 'Every staff record. The dates and the class filter are not used.'],
-            default => ['Enrollment — students in class', 'Students enrolled during the selected dates.'],
+            'enrollment' => ['Enrollment — students in class', 'Students enrolled during the selected dates.'],
         };
         $stats = [
             ['label' => 'Rows', 'value' => $rows->count(), 'icon' => 'bx-list-ul', 'tone' => 'primary'],
@@ -156,6 +168,23 @@ class ReportController extends Controller
             'rows' => $rows,
             'stats' => $stats,
         ];
+    }
+
+    public static function allowedReportTypes(): array
+    {
+        $roles = Auditor::account()->roles->pluck('role_name');
+        $types = [];
+        if ($roles->intersect(['School Principal', 'Administrative Staff'])->isNotEmpty()) {
+            $types['enrollment'] = 'Enrollment — students in class';
+            $types['academic'] = 'Released grades';
+            $types['attendance'] = 'Lesson attendance';
+            $types['staff'] = 'Staff list';
+        }
+        if ($roles->intersect(['School Principal', 'Financial Staff'])->isNotEmpty()) {
+            $types['finance'] = 'Student payments';
+        }
+
+        return $types;
     }
 
     private function canExport(): bool

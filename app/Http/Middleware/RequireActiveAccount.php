@@ -15,10 +15,13 @@ class RequireActiveAccount
             ->with(['person', 'roles', 'profiles.student', 'profiles.teacher', 'profiles.guardian'])
             ->find($request->session()->get('account_id'));
 
-        if ($account === null || $account->account_status !== 'active') {
+        $generation = (int) $request->session()->get('session_generation', 0);
+        $revoked = $account !== null && (int) $account->session_generation !== $generation;
+        if ($account === null || $account->account_status !== 'active' || $revoked) {
             $ended = $request->session()->has('account_id');
             $request->session()->forget('account_id');
-            $message = $account !== null && $account->account_status !== 'active'
+            $request->session()->forget('session_generation');
+            $message = $account !== null && ($account->account_status !== 'active' || $revoked)
                 ? 'This session has ended.'
                 : ($ended ? 'Your session has ended. Sign in again.' : 'Sign in to continue.');
 

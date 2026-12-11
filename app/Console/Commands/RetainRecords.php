@@ -25,8 +25,20 @@ class RetainRecords extends Command
 
         $rules = DataRetentionRule::query()->where('status', 'active')->get();
         foreach ($rules as $rule) {
+            if ($rule->status !== 'active') {
+                $this->line($rule->category.': skipped, the rule is not active.');
+                continue;
+            }
             if ($rule->legal_hold) {
                 $this->line($rule->category.': skipped, legal hold.');
+                continue;
+            }
+            if ($rule->effective_from === null || $rule->effective_from > now()->toDateString()) {
+                $this->line($rule->category.': skipped, the effective date has not arrived.');
+                continue;
+            }
+            if (! in_array($rule->category, ['attendance', 'finance', 'audit'], true)) {
+                $this->line($rule->category.': skipped, no safe archive boundary is defined for this category.');
                 continue;
             }
             if ($rule->retention_period === null || str_starts_with($rule->retention_period, 'sample:')) {
@@ -46,7 +58,12 @@ class RetainRecords extends Command
 
             $rows = $this->rows($rule->category, $cutoff);
             if ($rule->expiry_action === 'archive') {
-                Storage::put('retention-archive/'.$rule->category.'-'.now()->format('YmdHis').'.json', json_encode($rows));
+                $archive = 'retention-archive/'.$rule->category.'-'.now()->format('YmdHis').'.json';
+                $written = Storage::put($archive, json_encode($rows));
+                if ($written !== true || ! Storage::exists($archive) || Storage::size($archive) < 2) {
+                    $this->error($rule->category.': archive failed. Source rows were left in place.');
+                    continue;
+                }
             }
             $this->remove($rule->category, $cutoff);
             AuditEvent::query()->create([

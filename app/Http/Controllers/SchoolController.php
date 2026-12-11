@@ -645,7 +645,7 @@ class SchoolController extends Controller
 
         $lead = substr((string) $lesson->starts_at, 0, 16).' · '.$lesson->assignment->schoolClass->class_name.' · '.$lesson->assignment->subject->name;
 
-        return $this->table('Teacher', 'Lesson attendance', $lead, ['Student', 'Classroom arrival', 'Status', 'State', 'Open correction'], $rows, 'Change a draft, then validate and publish the whole lesson. Published attendance cannot be edited.');
+        return $this->table('Teacher', 'Lesson attendance', $lead, ['Student', 'Classroom arrival', 'Status', 'State', 'Open correction'], $rows, 'Change a draft, then validate and publish the whole lesson. A published row stays as recorded until a correction is finalized.');
     }
 
     public function teacherLearning(): View
@@ -1061,13 +1061,11 @@ class SchoolController extends Controller
 
     public function notifications(): View
     {
-        $rows = Notification::query()->with([
+        $rows = \App\School\Inbox::alerts($this->account())->with([
             'attendance.student.profile.person',
             'attendance.lesson.assignment.subject',
             'attendance.lesson.assignment.schoolClass',
         ])
-            ->where('account_id', $this->account()->account_id)
-            ->where('superseded', 0)
             ->orderByDesc('created_at')
             ->get()->map(function (Notification $row) {
                 $lesson = $row->attendance?->lesson;

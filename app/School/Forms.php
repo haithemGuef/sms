@@ -473,13 +473,7 @@ class Forms
     {
         return [
             self::form('Choose a report', route('reports'), 'Show report', [
-                self::select('type', 'Report', [
-                    'enrollment' => 'Enrollment — students in class',
-                    'academic' => 'Released grades',
-                    'attendance' => 'Lesson attendance',
-                    'finance' => 'Student payments',
-                    'staff' => 'Staff list',
-                ], false),
+                self::select('type', 'Report', \App\Http\Controllers\ReportController::allowedReportTypes(), false),
                 self::select('class_id', 'Class', collect(['' => 'Whole school'])->union(self::classes()), false),
                 self::field('from', 'From', 'date', false),
                 self::field('to', 'To', 'date', false),
@@ -549,21 +543,51 @@ class Forms
             ->where('scheduled_lesson_id', $lesson->lesson_id)
             ->where('validation_state', '!=', 'finalized')
             ->exists();
-        if (! $open) {
-            return [];
-        }
-
-        return [
-            self::form('Validate and publish', route('teacher.attendance.validate'), 'Validate and publish', [
+        $forms = [];
+        if ($open) {
+            $forms[] = self::form('Validate and publish', route('teacher.attendance.validate'), 'Validate and publish', [
                 self::field('scheduled_lesson_id', 'Lesson', 'hidden', true, $lesson->lesson_id),
-            ], 'post', false, 'This publishes every attendance row for this lesson. They cannot be edited after that.'),
-            self::bound(self::form('Edit draft', route('teacher.attendance.store'), 'Save draft', [
+            ], 'post', false, 'This publishes every attendance row for this lesson. They cannot be edited after that.');
+            $forms[] = self::bound(self::form('Edit draft', route('teacher.attendance.store'), 'Save draft', [
                 self::field('record_id', 'Record', 'hidden'),
                 self::field('student', 'Student', 'static', false),
                 self::select('status', 'Status', $statuses),
                 self::field('classroom_arrival', 'Classroom arrival', 'datetime-local', false),
-            ], 'post', false, 'The student comes from this row.'), 'draft_id', 'Edit draft'),
-        ];
+            ], 'post', false, 'The student comes from this row.'), 'draft_id', 'Edit draft');
+        }
+        $finalized = AttendanceRecord::query()
+            ->where('scheduled_lesson_id', $lesson->lesson_id)
+            ->where('validation_state', 'finalized')
+            ->exists();
+        if ($finalized) {
+            $forms[] = self::bound(self::form('Request a correction', route('teacher.attendance.correct'), 'Request correction', [
+                self::field('record_id', 'Record', 'hidden'),
+                self::field('student', 'Student', 'static', false),
+                self::field('current_status', 'Status', 'static', false),
+                self::select('status', 'Proposed status', $statuses),
+                self::field('classroom_arrival', 'Classroom arrival', 'datetime-local', false),
+                self::field('reason', 'Reason'),
+            ], 'post', false, 'The published attendance stays unchanged until this correction is finalized.'), 'finalized_id', 'Request correction');
+            $pending = AttendanceRecord::query()
+                ->where('scheduled_lesson_id', $lesson->lesson_id)
+                ->where('validation_state', 'finalized')
+                ->whereExists(function ($query) {
+                    $query->selectRaw('1')
+                        ->from('attendance_correction')
+                        ->whereColumn('attendance_correction.record_id', 'attendance_record.record_id')
+                        ->whereColumn('attendance_correction.changed_at', '>', 'attendance_record.finalized_at');
+                })
+                ->exists();
+            if ($pending) {
+                $forms[] = self::bound(self::form('Finalize correction', route('teacher.attendance.apply'), 'Finalize correction', [
+                    self::field('record_id', 'Record', 'hidden'),
+                    self::field('student', 'Student', 'static', false),
+                    self::field('proposed', 'Proposed status', 'static', false),
+                ], 'post', false, 'Finalizing applies the proposed status and updates guardian alerts.'), 'pending_id', 'Finalize correction');
+            }
+        }
+
+        return $forms;
     }
 
     private static function teacherLearning(): array

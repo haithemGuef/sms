@@ -133,9 +133,13 @@ class TeachingController extends Controller
         $assignment = $this->ownAssignment($assessment->teaching_assignment_id);
 
         $existing = Grade::query()
+            ->with('release')
             ->where('student_id', $data['student_id'])
             ->where('assessment_id', $assessment->assessment_id)
             ->first();
+        if ($existing?->release?->status === 'released') {
+            throw ValidationException::withMessages(['form' => 'A released grade cannot be changed.']);
+        }
 
         if ($existing === null && ! Enrollment::query()
             ->where('student_id', $data['student_id'])
@@ -351,12 +355,33 @@ class TeachingController extends Controller
     {
         $data = $request->validate([
             'record_id' => ['required', 'exists:attendance_record,record_id'],
+            'status' => ['required', 'in:present,absent,late'],
+            'classroom_arrival' => ['nullable', 'string'],
+            'reason' => ['required', 'string', 'max:500'],
         ]);
 
         $record = AttendanceRecord::query()->findOrFail($data['record_id']);
         $this->ownLesson($record->scheduled_lesson_id);
+        if ($record->validation_state !== 'finalized') {
+            throw ValidationException::withMessages(['form' => 'Validate and publish the lesson before requesting a correction.']);
+        }
+        $this->guardStatus($data['status'], $data['classroom_arrival'], $record->lesson_start_snapshot);
+        if ($this->openCorrection($record) !== null) {
+            throw ValidationException::withMessages(['form' => 'A correction is already open for this attendance.']);
+        }
 
-        throw ValidationException::withMessages(['form' => 'Published attendance cannot be edited.']);
+        \App\Models\AttendanceCorrection::query()->create([
+            'correction_id' => (string) Str::uuid(),
+            'record_id' => $record->record_id,
+            'actor_account_id' => Auditor::account()->account_id,
+            'previous_status' => $record->status,
+            'revised_status' => $data['status'],
+            'proposed_arrival' => $data['classroom_arrival'] ? $this->stamp($data['classroom_arrival']) : null,
+            'reason' => $data['reason'],
+            'changed_at' => now(),
+        ]);
+
+        return back()->with('status', 'Correction requested. The published attendance stays unchanged until it is finalized.');
     }
 
     public function applyCorrection(Request $request)
@@ -367,8 +392,39 @@ class TeachingController extends Controller
 
         $record = AttendanceRecord::query()->findOrFail($data['record_id']);
         $this->ownLesson($record->scheduled_lesson_id);
+        $correction = $this->openCorrection($record);
+        if ($correction === null) {
+            throw ValidationException::withMessages(['form' => 'There is no open correction to finalize.']);
+        }
+        $this->guardStatus($correction->revised_status, $correction->proposed_arrival, $record->lesson_start_snapshot);
 
-        throw ValidationException::withMessages(['form' => 'Published attendance cannot be edited.']);
+        Save::run(function () use ($record, $correction) {
+            $locked = AttendanceRecord::query()->where('record_id', $record->record_id)->lockForUpdate()->first();
+            $locked->update([
+                'status' => $correction->revised_status,
+                'classroom_arrival' => $correction->proposed_arrival,
+                'finalized_at' => now(),
+            ]);
+            if ($correction->previous_status !== $correction->revised_status) {
+                $this->refreshAlerts($locked);
+            }
+            Auditor::write('attendance.record', 'attendance_record', $locked->record_id, 'corrected '.$correction->previous_status.' to '.$correction->revised_status);
+        });
+
+        return back()->with('status', 'Correction finalized. The published attendance now uses the proposed status.');
+    }
+
+    private function openCorrection(AttendanceRecord $record): ?\App\Models\AttendanceCorrection
+    {
+        if ($record->finalized_at === null) {
+            return null;
+        }
+
+        return \App\Models\AttendanceCorrection::query()
+            ->where('record_id', $record->record_id)
+            ->where('changed_at', '>', $record->finalized_at)
+            ->orderByDesc('changed_at')
+            ->first();
     }
 
     private function refreshAlerts(AttendanceRecord $record): void
