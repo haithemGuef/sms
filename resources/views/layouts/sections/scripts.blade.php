@@ -1,4 +1,5 @@
 <script src="{{ asset('assets/vendor/libs/jquery/jquery.js') }}"></script>
+<script src="{{ asset('assets/vendor/libs/select2/select2.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/popper/popper.js') }}"></script>
 <script src="{{ asset('assets/vendor/js/bootstrap.js') }}"></script>
 @isset($isMenu)
@@ -140,8 +141,24 @@
             }
             field.value = value ?? '';
         });
+        form.querySelectorAll('select[data-search]').forEach((select) => {
+            if (window.jQuery?.(select).data('select2')) {
+                window.jQuery(select).trigger('change');
+            }
+        });
         bootstrap.Modal.getOrCreateInstance(modal).show();
     }
+
+    document.querySelectorAll('select[data-search]').forEach((select) => {
+        if (!window.jQuery?.fn.select2 || window.jQuery(select).data('select2')) {
+            return;
+        }
+        const $select = window.jQuery(select);
+        $select.wrap('<div class="position-relative"></div>').select2({
+            width: '100%',
+            dropdownParent: $select.parent(),
+        });
+    });
 
     document.addEventListener('click', (event) => {
         const opener = event.target.closest('[data-open-modal]');

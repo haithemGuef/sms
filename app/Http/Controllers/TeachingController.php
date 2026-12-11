@@ -4,8 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\AcademicResultRelease;
 use App\Models\Assessment;
-use App\Models\AttendanceCorrection;
 use App\Models\AttendanceRecord;
+use App\Models\Enrollment;
 use App\Models\Grade;
 use App\Models\GuardianLink;
 use App\Models\Notification;
@@ -28,14 +28,39 @@ class TeachingController extends Controller
             'ends_at' => ['required', 'string'],
         ]);
 
-        Save::run(fn () => ScheduledLesson::query()->create([
-            'lesson_id' => (string) Str::uuid(),
-            'assignment_id' => $data['assignment_id'],
-            'starts_at' => $this->stamp($data['starts_at']),
-            'ends_at' => $this->stamp($data['ends_at']),
-            'published' => 0,
-            'revision' => 1,
-        ]));
+        $starts = $this->stamp($data['starts_at']);
+        $ends = $this->stamp($data['ends_at']);
+
+        Save::run(function () use ($data, $starts, $ends) {
+            $assignment = TeachingAssignment::query()->findOrFail($data['assignment_id']);
+            $lesson = ScheduledLesson::query()->create([
+                'lesson_id' => (string) Str::uuid(),
+                'assignment_id' => $assignment->assignment_id,
+                'starts_at' => $starts,
+                'ends_at' => $ends,
+                'published' => 0,
+                'revision' => 1,
+            ]);
+
+            $rows = Enrollment::query()
+                ->where('class_id', $assignment->class_id)
+                ->where('status', 'active')
+                ->distinct()
+                ->pluck('student_id')
+                ->map(fn ($studentId) => [
+                    'record_id' => (string) Str::uuid(),
+                    'student_id' => $studentId,
+                    'scheduled_lesson_id' => $lesson->lesson_id,
+                    'status' => 'absent',
+                    'validation_state' => 'draft',
+                    'lesson_start_snapshot' => $starts,
+                ])
+                ->all();
+
+            if ($rows !== []) {
+                AttendanceRecord::query()->insert($rows);
+            }
+        });
 
         return back()->with('status', 'Draft lesson saved. It stays hidden from students and guardians.');
     }
@@ -105,12 +130,20 @@ class TeachingController extends Controller
         }
 
         $assessment = Assessment::query()->findOrFail($data['assessment_id']);
-        $this->ownAssignment($assessment->teaching_assignment_id);
+        $assignment = $this->ownAssignment($assessment->teaching_assignment_id);
 
         $existing = Grade::query()
             ->where('student_id', $data['student_id'])
             ->where('assessment_id', $assessment->assessment_id)
             ->first();
+
+        if ($existing === null && ! Enrollment::query()
+            ->where('student_id', $data['student_id'])
+            ->where('class_id', $assignment->class_id)
+            ->where('status', 'active')
+            ->exists()) {
+            throw ValidationException::withMessages(['form' => 'That student is not in this class.']);
+        }
 
         Save::run(function () use ($data, $assessment, $existing) {
             if ($existing === null) {
@@ -186,36 +219,94 @@ class TeachingController extends Controller
 
     public function saveAttendance(Request $request)
     {
-        $data = $this->attendanceInput($request);
-        $lesson = $this->ownLesson($data['scheduled_lesson_id']);
-        $record = AttendanceRecord::query()
-            ->where('student_id', $data['student_id'])
-            ->where('scheduled_lesson_id', $lesson->lesson_id)
-            ->first();
-
-        if ($record !== null && $record->validation_state === 'finalized') {
-            throw ValidationException::withMessages(['form' => 'This finalized record stays as it is until a correction is validated again.']);
+        if ($request->filled('record_id')) {
+            return $this->updateAttendanceDraft($request);
         }
 
-        $this->guardStatus($data['status'], $data['classroom_arrival'], $record->lesson_start_snapshot ?? $lesson->starts_at);
+        return $this->recordAttendance($request);
+    }
 
-        Save::run(function () use ($data, $lesson, $record) {
-            $payload = [
+    private function updateAttendanceDraft(Request $request)
+    {
+        $data = $request->validate([
+            'record_id' => ['required', 'exists:attendance_record,record_id'],
+            'status' => ['required', 'in:present,absent,late'],
+            'classroom_arrival' => ['nullable', 'string'],
+        ]);
+
+        $record = AttendanceRecord::query()->findOrFail($data['record_id']);
+        $this->ownLesson($record->scheduled_lesson_id);
+        if ($record->validation_state === 'finalized') {
+            throw ValidationException::withMessages(['form' => 'Published attendance cannot be edited.']);
+        }
+        $this->guardStatus($data['status'], $data['classroom_arrival'], $record->lesson_start_snapshot);
+
+        Save::run(function () use ($data, $record) {
+            $record->update([
                 'status' => $data['status'],
                 'classroom_arrival' => $data['classroom_arrival'] ? $this->stamp($data['classroom_arrival']) : null,
                 'validation_state' => 'draft',
-            ];
-            if ($record === null) {
-                AttendanceRecord::query()->create($payload + [
-                    'record_id' => (string) Str::uuid(),
-                    'student_id' => $data['student_id'],
-                    'scheduled_lesson_id' => $lesson->lesson_id,
-                    'lesson_start_snapshot' => $lesson->starts_at,
-                ]);
+            ]);
+        });
 
-                return;
+        return back()->with('status', 'Attendance draft saved. School entry is still preliminary.');
+    }
+
+    private function recordAttendance(Request $request)
+    {
+        $data = $request->validate([
+            'scheduled_lesson_id' => ['required', 'exists:scheduled_lesson,lesson_id'],
+            'student_ids' => ['required', 'array', 'min:1'],
+            'student_ids.*' => ['required', 'exists:student,profile_id'],
+            'status' => ['required', 'in:present,absent,late'],
+            'classroom_arrival' => ['nullable', 'string'],
+        ]);
+
+        $studentIds = collect($data['student_ids'])->unique()->values();
+        $lesson = $this->ownLesson($data['scheduled_lesson_id']);
+        $lesson->loadMissing('assignment');
+        $this->guardStatus($data['status'], $data['classroom_arrival'], $lesson->starts_at);
+
+        $enrolled = Enrollment::query()
+            ->where('class_id', $lesson->assignment->class_id)
+            ->where('status', 'active')
+            ->whereIn('student_id', $studentIds)
+            ->distinct()
+            ->pluck('student_id');
+        if ($enrolled->count() !== $studentIds->count()) {
+            throw ValidationException::withMessages(['form' => 'Those students are not all in this class.']);
+        }
+
+        $existing = AttendanceRecord::query()
+            ->where('scheduled_lesson_id', $lesson->lesson_id)
+            ->whereIn('student_id', $studentIds)
+            ->get()
+            ->keyBy('student_id');
+        if ($existing->contains(fn (AttendanceRecord $row) => $row->validation_state === 'finalized')) {
+            throw ValidationException::withMessages(['form' => 'Published attendance cannot be edited.']);
+        }
+
+        $arrival = $data['classroom_arrival'] ? $this->stamp($data['classroom_arrival']) : null;
+        Save::run(function () use ($studentIds, $existing, $lesson, $data, $arrival) {
+            foreach ($studentIds as $studentId) {
+                $record = $existing->get($studentId);
+                $payload = [
+                    'status' => $data['status'],
+                    'classroom_arrival' => $arrival,
+                    'validation_state' => 'draft',
+                ];
+                if ($record === null) {
+                    AttendanceRecord::query()->create($payload + [
+                        'record_id' => (string) Str::uuid(),
+                        'student_id' => $studentId,
+                        'scheduled_lesson_id' => $lesson->lesson_id,
+                        'lesson_start_snapshot' => $lesson->starts_at,
+                    ]);
+
+                    continue;
+                }
+                $record->update($payload);
             }
-            $record->update($payload);
         });
 
         return back()->with('status', 'Attendance draft saved. School entry is still preliminary.');
@@ -224,91 +315,60 @@ class TeachingController extends Controller
     public function validateAttendance(Request $request)
     {
         $data = $request->validate([
-            'record_id' => ['required', 'exists:attendance_record,record_id'],
+            'scheduled_lesson_id' => ['required', 'exists:scheduled_lesson,lesson_id'],
         ]);
 
-        $record = AttendanceRecord::query()->with('lesson')->findOrFail($data['record_id']);
-        $this->ownLesson($record->scheduled_lesson_id);
-        if ($record->validation_state === 'finalized') {
-            throw ValidationException::withMessages(['form' => 'This record is already finalized. Record a correction to change it.']);
+        $lesson = $this->ownLesson($data['scheduled_lesson_id']);
+        $records = AttendanceRecord::query()
+            ->where('scheduled_lesson_id', $lesson->lesson_id)
+            ->where('validation_state', '!=', 'finalized')
+            ->get();
+        if ($records->isEmpty()) {
+            throw ValidationException::withMessages(['form' => 'This lesson attendance is already published.']);
         }
-        $this->guardStatus($record->status, $record->classroom_arrival, $record->lesson_start_snapshot);
+        foreach ($records as $record) {
+            $this->guardStatus($record->status, $record->classroom_arrival, $record->lesson_start_snapshot);
+        }
 
-        Save::run(function () use ($record) {
-            $record->update([
+        Save::run(function () use ($records) {
+            $now = now();
+            AttendanceRecord::query()->whereIn('record_id', $records->pluck('record_id'))->update([
                 'validation_state' => 'finalized',
                 'validated_by_account_id' => Auditor::account()->account_id,
-                'validated_at' => now(),
-                'finalized_at' => now(),
+                'validated_at' => $now,
+                'finalized_at' => $now,
             ]);
-            $this->refreshAlerts($record->fresh());
-            Auditor::write('attendance.record', 'attendance_record', $record->record_id, 'finalized '.$record->status);
+            foreach ($records as $record) {
+                $this->refreshAlerts($record);
+                Auditor::write('attendance.record', 'attendance_record', $record->record_id, 'finalized '.$record->status);
+            }
         });
 
-        return back()->with('status', 'Attendance validated and finalized.');
+        return back()->with('status', 'Attendance validated and published.');
     }
 
     public function correctAttendance(Request $request)
     {
         $data = $request->validate([
             'record_id' => ['required', 'exists:attendance_record,record_id'],
-            'revised_status' => ['required', 'in:present,absent,late'],
-            'reason' => ['required', 'string', 'max:500'],
         ]);
 
         $record = AttendanceRecord::query()->findOrFail($data['record_id']);
         $this->ownLesson($record->scheduled_lesson_id);
-        if ($record->validation_state !== 'finalized') {
-            throw ValidationException::withMessages(['form' => 'A correction applies to a finalized record.']);
-        }
 
-        AttendanceCorrection::query()->create([
-            'correction_id' => (string) Str::uuid(),
-            'record_id' => $record->record_id,
-            'actor_account_id' => Auditor::account()->account_id,
-            'previous_status' => $record->status,
-            'revised_status' => $data['revised_status'],
-            'reason' => $data['reason'],
-            'changed_at' => now(),
-        ]);
-
-        return back()->with('status', 'Correction saved. The previous status stays authoritative until you validate it again.');
+        throw ValidationException::withMessages(['form' => 'Published attendance cannot be edited.']);
     }
 
     public function applyCorrection(Request $request)
     {
         $data = $request->validate([
             'record_id' => ['required', 'exists:attendance_record,record_id'],
-            'classroom_arrival' => ['nullable', 'string'],
         ]);
 
         $record = AttendanceRecord::query()->findOrFail($data['record_id']);
         $this->ownLesson($record->scheduled_lesson_id);
-        $correction = AttendanceCorrection::query()->where('record_id', $record->record_id)->orderByDesc('changed_at')->first();
-        if ($correction === null) {
-            throw ValidationException::withMessages(['form' => 'Record a correction reason before validating again.']);
-        }
-        if ($record->finalized_at !== null && strtotime((string) $correction->changed_at) <= strtotime((string) $record->finalized_at)) {
-            throw ValidationException::withMessages(['form' => 'That correction is already part of the finalized record.']);
-        }
 
-        $arrival = $data['classroom_arrival'] ?: $record->classroom_arrival;
-        $this->guardStatus($correction->revised_status, $arrival, $record->lesson_start_snapshot);
-
-        Save::run(function () use ($record, $correction, $arrival) {
-            $record->update([
-                'status' => $correction->revised_status,
-                'classroom_arrival' => $arrival ? $this->stamp((string) $arrival) : null,
-                'validation_state' => 'finalized',
-                'validated_by_account_id' => Auditor::account()->account_id,
-                'validated_at' => now(),
-                'finalized_at' => now(),
-            ]);
-            $this->refreshAlerts($record->fresh());
-            Auditor::write('attendance.record', 'attendance_record', $record->record_id, 're-finalized '.$correction->revised_status);
-        });
-
-        return back()->with('status', 'Corrected attendance validated and finalized.');
+        throw ValidationException::withMessages(['form' => 'Published attendance cannot be edited.']);
     }
 
     private function refreshAlerts(AttendanceRecord $record): void
@@ -342,16 +402,6 @@ class TeachingController extends Controller
                 'superseded' => 0,
             ]);
         }
-    }
-
-    private function attendanceInput(Request $request): array
-    {
-        return $request->validate([
-            'scheduled_lesson_id' => ['required', 'exists:scheduled_lesson,lesson_id'],
-            'student_id' => ['required', 'exists:student,profile_id'],
-            'status' => ['required', 'in:present,absent,late'],
-            'classroom_arrival' => ['nullable', 'string'],
-        ]);
     }
 
     private function guardStatus(string $status, mixed $arrival, mixed $snapshot): void

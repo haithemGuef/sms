@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AcademicYear;
 use App\Models\Account;
+use App\Models\AttendanceRecord;
 use App\Models\Enrollment;
 use App\Models\GuardianLink;
 use App\Models\ParentGuardian;
@@ -499,16 +500,80 @@ class RegistrarController extends Controller
             }
         }
 
-        Save::run(fn () => SchoolEntryEvent::query()->create([
-            'event_id' => (string) Str::uuid(),
-            'student_id' => $data['student_id'],
-            'occurred_at' => $this->stamp($data['occurred_at']),
-            'source' => $data['source'],
-            'matching_outcome' => $data['matching_outcome'],
-            'manual_recorder_id' => $data['source'] === 'manual' ? Auditor::account()->account_id : null,
-        ]));
+        $occurred = $this->stamp($data['occurred_at']);
+        $message = Save::run(function () use ($data, $occurred) {
+            SchoolEntryEvent::query()->create([
+                'event_id' => (string) Str::uuid(),
+                'student_id' => $data['student_id'],
+                'occurred_at' => $occurred,
+                'source' => $data['source'],
+                'matching_outcome' => $data['matching_outcome'],
+                'manual_recorder_id' => $data['source'] === 'manual' ? Auditor::account()->account_id : null,
+            ]);
 
-        return back()->with('status', 'School entry saved as '.ucfirst($data['source']).'. It does not set lesson attendance.');
+            return $this->markPresent($data['student_id'], $occurred);
+        });
+
+        return back()->with('status', $message);
+    }
+
+    private function markPresent(string $studentId, string $occurred): string
+    {
+        $day = substr($occurred, 0, 10);
+        $lessons = DB::table('scheduled_lesson as sl')
+            ->join('teaching_assignment as ta', 'ta.assignment_id', '=', 'sl.assignment_id')
+            ->join('enrollment as e', 'e.class_id', '=', 'ta.class_id')
+            ->where('e.student_id', $studentId)
+            ->where('e.status', 'active')
+            ->where('e.start_date', '<=', $day)
+            ->where(fn ($query) => $query->whereNull('e.end_date')->orWhere('e.end_date', '>=', $day))
+            ->where('sl.starts_at', '>=', $day.' 00:00:00')
+            ->where('sl.starts_at', '<', date('Y-m-d', strtotime($day.' +1 day')).' 00:00:00')
+            ->where('sl.ends_at', '>', $occurred)
+            ->orderBy('sl.starts_at')
+            ->get(['ta.class_id', 'sl.lesson_id', 'sl.starts_at']);
+
+        $matched = $lessons->unique('class_id')->values();
+        if ($matched->isEmpty()) {
+            return 'School entry saved. No lesson matches that date and time.';
+        }
+
+        $records = AttendanceRecord::query()
+            ->where('student_id', $studentId)
+            ->whereIn('scheduled_lesson_id', $matched->pluck('lesson_id'))
+            ->get()
+            ->keyBy('scheduled_lesson_id');
+
+        $updated = 0;
+        foreach ($matched as $lesson) {
+            $record = $records->get($lesson->lesson_id);
+            if ($record !== null && $record->validation_state === 'finalized') {
+                continue;
+            }
+            $start = substr((string) $lesson->starts_at, 0, 19);
+            $payload = [
+                'status' => 'present',
+                'classroom_arrival' => substr($occurred, 0, 19) <= $start ? substr($occurred, 0, 19) : null,
+            ];
+            if ($record === null) {
+                AttendanceRecord::query()->create($payload + [
+                    'record_id' => (string) Str::uuid(),
+                    'student_id' => $studentId,
+                    'scheduled_lesson_id' => $lesson->lesson_id,
+                    'validation_state' => 'draft',
+                    'lesson_start_snapshot' => $start,
+                ]);
+            } else {
+                $record->update($payload);
+            }
+            $updated++;
+        }
+
+        if ($updated === 0) {
+            return 'School entry saved. That lesson attendance is already published.';
+        }
+
+        return 'School entry saved. The student is present for the matching lesson.';
     }
 
     private function personAndAccount(array $data, string $status): array
@@ -583,7 +648,7 @@ class RegistrarController extends Controller
     {
         $data = $request->validate([
             'academic_year_id' => ['required', 'exists:academic_year,year_id'],
-            'education_level' => ['required', 'in:primary,middle,secondary'],
+            'education_level' => ['required', 'in:primary,middle,secondary,1AM,2AM,3AM,4AM'],
             'class_name' => ['required', 'string', 'max:64'],
         ]);
         $data['class_name'] = trim($data['class_name']);

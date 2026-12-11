@@ -22,7 +22,7 @@ return new class extends Migration
         Schema::create('school_class', function (Blueprint $table) {
             $table->char('class_id', 36)->default(DB::raw('(UUID())'))->primary();
             $table->char('academic_year_id', 36);
-            $table->enum('education_level', ['primary', 'middle', 'secondary']);
+            $table->enum('education_level', ['primary', 'middle', 'secondary', '1AM', '2AM', '3AM', '4AM']);
             $table->string('class_name', 64);
             $table->unique(['academic_year_id', 'class_name'], 'school_class_year_name');
             $table->foreign('academic_year_id', 'school_class_year_fk')->references('year_id')->on('academic_year');
@@ -36,7 +36,7 @@ return new class extends Migration
 
         Schema::create('subject_coefficient', function (Blueprint $table) {
             $table->char('coefficient_id', 36)->default(DB::raw('(UUID())'))->primary();
-            $table->enum('education_level', ['primary', 'middle', 'secondary']);
+            $table->enum('education_level', ['primary', 'middle', 'secondary', '1AM', '2AM', '3AM', '4AM']);
             $table->char('subject_id', 36);
             $table->decimal('weight', 8, 3);
             $table->date('effective_from');
@@ -47,7 +47,7 @@ return new class extends Migration
 
         Schema::create('assessment_weight_rule', function (Blueprint $table) {
             $table->char('rule_id', 36)->default(DB::raw('(UUID())'))->primary();
-            $table->enum('education_level', ['primary', 'middle', 'secondary']);
+            $table->enum('education_level', ['primary', 'middle', 'secondary', '1AM', '2AM', '3AM', '4AM']);
             $table->char('subject_id', 36);
             $table->enum('assessment_type', ['exam', 'test', 'continuous']);
             $table->decimal('weight', 8, 3);

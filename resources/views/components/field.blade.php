@@ -31,7 +31,7 @@
             @php
                 $options = $field['options'] instanceof \Illuminate\Support\Collection ? $field['options']->all() : (array) $field['options'];
             @endphp
-            <select class="form-select" id="{{ $fieldId }}" name="{{ $field['name'] }}{{ ! empty($field['multiple']) ? '[]' : '' }}" @if (! empty($field['multiple'])) multiple size="6" @endif @if (! empty($field['choices'])) data-choices="{{ $field['choices'] }}" @endif @required($field['required'] && ! $disabled) @disabled($disabled)>
+            <select class="form-select" id="{{ $fieldId }}" name="{{ $field['name'] }}{{ ! empty($field['multiple']) ? '[]' : '' }}" @if (! empty($field['multiple'])) multiple size="6" @endif @if (! empty($field['choices'])) data-choices="{{ $field['choices'] }}" @endif @if (! empty($field['search'])) data-search="1" @endif @required($field['required'] && ! $disabled) @disabled($disabled)>
                 @unless ($field['required'] || array_key_exists('', $options))
                     <option value="">{{ __('Select') }}</option>
                 @endunless

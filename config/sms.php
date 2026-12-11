@@ -17,10 +17,13 @@ return [
     'official_retention' => (bool) env('SMS_OFFICIAL_RETENTION', false),
 
     /*
-    | Empty until an AI provider contract is connected. A failed or missing
-    | provider never blocks manual quiz creation.
+    | OpenAI-compatible chat API. Manual quizzes still work while the
+    | provider name or API key is empty. A failed call stores nothing.
     */
     'ai_provider' => env('SMS_AI_PROVIDER'),
+    'ai_key' => env('SMS_AI_API_KEY'),
+    'ai_model' => env('SMS_AI_MODEL', 'gpt-4o-mini'),
+    'ai_url' => env('SMS_AI_URL', 'https://api.openai.com/v1/chat/completions'),
 
     'availability_target' => '99.5% during school hours',
     'recovery_point' => '1 hour',

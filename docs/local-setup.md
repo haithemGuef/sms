@@ -44,6 +44,9 @@ SMS_OFFICIAL_COEFFICIENTS=false
 SMS_OFFICIAL_PAYROLL=false
 SMS_OFFICIAL_RETENTION=false
 SMS_AI_PROVIDER=
+SMS_AI_API_KEY=
+SMS_AI_MODEL=gpt-4o-mini
+SMS_AI_URL=https://api.openai.com/v1/chat/completions
 ```
 
 ## 3. Create the database and load it
@@ -100,4 +103,4 @@ The Super Administrator page **Go-live gates** keeps these unmet until the schoo
 - Availability of 99.5% during school hours, a one-hour recovery point, and a four-hour recovery time are targets, not measured results. The hourly backup is the recovery-point path.
 - Live fingerprint capture stays off until legal authorization, privacy safeguards, and consent are recorded, and the adapter clearance is true.
 - Coefficient, payroll, and retention calculations stay labeled as samples until the school loads its own tables.
-- External quiz generation stays disconnected until an AI provider contract is set. Manual quiz creation still works.
+- External quiz generation stays disconnected until `SMS_AI_PROVIDER` and `SMS_AI_API_KEY` are set. The call uses an OpenAI-compatible chat API. Change `SMS_AI_URL` and `SMS_AI_MODEL` when the service is not OpenAI. A failed call stores nothing. Manual quiz creation still works.

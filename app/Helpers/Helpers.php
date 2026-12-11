@@ -91,6 +91,22 @@ class Helpers
         }
     }
 
+    public static function moment(mixed $value): mixed
+    {
+        if (! is_scalar($value)) {
+            return $value;
+        }
+        $text = trim((string) $value);
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?$/', $text, $match)) {
+            return $match[1].' '.$match[2];
+        }
+        if (preg_match('/^(\d{2}:\d{2}):\d{2}(?:\.\d+)?$/', $text, $match)) {
+            return $match[1];
+        }
+
+        return $value;
+    }
+
     public static function badge(string $value): ?string
     {
         $text = strtolower(trim($value));

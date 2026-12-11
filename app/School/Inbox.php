@@ -201,8 +201,6 @@ class Inbox
 
     private static function when(mixed $value): string
     {
-        $text = substr((string) $value, 0, 16);
-
-        return str_replace('T', ' ', $text);
+        return (string) \App\Helpers\Helpers::moment($value);
     }
 }

@@ -65,9 +65,9 @@ class Navigation
                 'home' => 'teacher.home',
                 'links' => [
                     self::link('Timetable', 'teacher.timetable', 'bx-calendar'),
-                    self::link('Grades', 'teacher.grades', 'bx-edit'),
-                    self::link('Attendance', 'teacher.attendance', 'bx-check-circle'),
-                    self::link('Learning', 'teacher.learning', 'bx-laptop'),
+                    self::link('Grades', 'teacher.grades', 'bx-edit', 'teacher.grades*'),
+                    self::link('Attendance', 'teacher.attendance', 'bx-check-circle', 'teacher.attendance*'),
+                    self::link('Learning', 'teacher.learning', 'bx-laptop', 'teacher.learning*'),
                     self::link('Quizzes', 'teacher.quizzes', 'bx-help-circle', 'teacher.quiz*'),
                     self::link('Library', 'teacher.library', 'bx-library'),
                 ],

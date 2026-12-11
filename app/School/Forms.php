@@ -4,8 +4,10 @@ namespace App\School;
 
 use App\Models\Assessment;
 use App\Models\Assignment;
+use App\Models\AttendanceRecord;
 use App\Models\DigitalResource;
 use App\Models\Enrollment;
+use App\Models\Grade;
 use App\Models\GuardianLink;
 use App\Models\LessonContent;
 use App\Models\ParentGuardian;
@@ -48,8 +50,11 @@ class Forms
             'finance.payroll' => self::finance(),
             'reports' => self::reports(),
             'teacher.grades' => self::teacherGrades(),
+            'teacher.grades.show' => self::teacherAssessment(request()->route('assessment')),
             'teacher.attendance' => self::teacherAttendance(),
+            'teacher.attendance.show' => self::teacherLessonAttendance(request()->route('lesson')),
             'teacher.learning' => self::teacherLearning(),
+            'teacher.learning.show' => self::teacherAssignment(request()->route('assignment')),
             'teacher.quizzes' => self::teacherQuizCreate(),
             'student.learning' => self::studentLearning(),
             'library.resources' => self::library(),
@@ -224,7 +229,15 @@ class Forms
     private static function structureClasses(): array
     {
         $years = AcademicYear::query()->orderBy('label')->pluck('label', 'year_id');
-        $levels = ['primary' => 'Primary', 'middle' => 'Middle', 'secondary' => 'Secondary'];
+        $levels = [
+            '1AM' => '1AM',
+            '2AM' => '2AM',
+            '3AM' => '3AM',
+            '4AM' => '4AM',
+            'primary' => 'Primary',
+            'middle' => 'Middle',
+            'secondary' => 'Secondary',
+        ];
 
         return [
             self::form('Class', route('admin.classes.store'), 'Save class', [
@@ -346,9 +359,12 @@ class Forms
         $fingerprint = config('sms.fingerprint_authorized')
             && \App\Models\BiometricAdapterConfig::query()->where('operational_clearance', 1)->exists();
 
+        $student = self::select('student_id', 'Student', self::studentsList());
+        $student['search'] = true;
+
         return [
             self::form('School entry', route('admin.entry.store'), 'Save entry', [
-                self::select('student_id', 'Student', self::studentsList()),
+                $student,
                 self::field('occurred_at', 'Time', 'datetime-local'),
                 self::select('source', 'Source', $fingerprint ? ['manual' => 'Manual', 'fingerprint' => 'Fingerprint'] : ['manual' => 'Manual']),
                 self::select('matching_outcome', 'Outcome', [
@@ -476,11 +492,6 @@ class Forms
         $ids = self::assignmentIds();
         $assignments = TeachingAssignment::query()->with(['subject', 'schoolClass'])->whereIn('assignment_id', $ids)->get()
             ->mapWithKeys(fn (TeachingAssignment $row) => [$row->assignment_id => $row->schoolClass->class_name.' · '.$row->subject->name]);
-        $assessments = Assessment::query()->whereIn('teaching_assignment_id', $ids)->pluck('name', 'assessment_id');
-        $classIds = TeachingAssignment::query()->whereIn('assignment_id', $ids)->pluck('class_id');
-        $students = Student::query()->with('profile.person')
-            ->whereIn('profile_id', Enrollment::query()->where('status', 'active')->whereIn('class_id', $classIds)->pluck('student_id'))
-            ->get()->mapWithKeys(fn (Student $row) => [$row->profile_id => $row->student_number.' · '.$row->profile->person->preferred_name]);
 
         return [
             self::form('New assessment', route('teacher.assessments.store'), 'Save assessment', [
@@ -488,89 +499,148 @@ class Forms
                 self::select('assessment_type', 'Type', ['exam' => 'Exam', 'test' => 'Test', 'continuous' => 'Continuous assessment']),
                 self::field('name', 'Name'),
             ]),
-            self::bound(self::form('Save grade', route('teacher.grades.store'), 'Save draft', [
-                self::select('assessment_id', 'Assessment', $assessments),
+        ];
+    }
+
+    private static function teacherAssessment(Assessment $assessment): array
+    {
+        $assessment->loadMissing('assignment');
+        $classId = $assessment->assignment->class_id;
+        $students = Student::query()->with('profile.person')
+            ->whereIn('profile_id', Enrollment::query()->where('class_id', $classId)->where('status', 'active')->select('student_id'))
+            ->whereNotExists(function ($query) use ($assessment) {
+                $query->selectRaw('1')
+                    ->from('grade')
+                    ->whereColumn('grade.student_id', 'student.profile_id')
+                    ->where('grade.assessment_id', $assessment->assessment_id);
+            })
+            ->get()
+            ->mapWithKeys(fn (Student $row) => [$row->profile_id => $row->student_number.' · '.$row->profile->person->preferred_name]);
+
+        $forms = [];
+        if ($students->isNotEmpty()) {
+            $forms[] = self::form('Add student', route('teacher.grades.store'), 'Save draft', [
+                self::field('assessment_id', 'Assessment', 'hidden', true, $assessment->assessment_id),
                 self::select('student_id', 'Student', $students),
                 self::field('value', 'Grade / 20', 'number'),
-            ]), 'student_id', 'Edit grade'),
-        ];
+            ]);
+        }
+        if (Grade::query()->where('assessment_id', $assessment->assessment_id)->exists()) {
+            $forms[] = self::bound(self::form('Edit grade', route('teacher.grades.store'), 'Save draft', [
+                self::field('assessment_id', 'Assessment', 'hidden'),
+                self::field('student_id', 'Student', 'hidden'),
+                self::field('student', 'Student', 'static', false),
+                self::field('value', 'Grade / 20', 'number'),
+            ], 'post', false, 'The student comes from this row.'), 'grade_id', 'Edit grade');
+        }
+
+        return $forms;
     }
 
     private static function teacherAttendance(): array
     {
-        $ids = self::assignmentIds();
-        $lessons = ScheduledLesson::query()->with('assignment.subject', 'assignment.schoolClass')->whereIn('assignment_id', $ids)->orderBy('starts_at')->get()
-            ->mapWithKeys(fn (ScheduledLesson $row) => [$row->lesson_id => substr((string) $row->starts_at, 0, 16).' · '.$row->assignment->subject->name.' · '.$row->assignment->schoolClass->class_name]);
-        $classIds = TeachingAssignment::query()->whereIn('assignment_id', $ids)->pluck('class_id');
-        $students = Student::query()->with('profile.person')
-            ->whereIn('profile_id', Enrollment::query()->where('status', 'active')->whereIn('class_id', $classIds)->pluck('student_id'))
-            ->get()->mapWithKeys(fn (Student $row) => [$row->profile_id => $row->profile->person->preferred_name]);
+        return [];
+    }
 
+    private static function teacherLessonAttendance(ScheduledLesson $lesson): array
+    {
         $statuses = ['present' => 'Present', 'absent' => 'Absent', 'late' => 'Late'];
+        $open = AttendanceRecord::query()
+            ->where('scheduled_lesson_id', $lesson->lesson_id)
+            ->where('validation_state', '!=', 'finalized')
+            ->exists();
+        if (! $open) {
+            return [];
+        }
 
         return [
-            self::form('Record lesson attendance', route('teacher.attendance.store'), 'Save draft', [
-                self::select('scheduled_lesson_id', 'Lesson', $lessons),
-                self::select('student_id', 'Student', $students),
-                self::select('status', 'Status', $statuses),
-                self::field('classroom_arrival', 'Classroom arrival', 'datetime-local', false),
-            ]),
+            self::form('Validate and publish', route('teacher.attendance.validate'), 'Validate and publish', [
+                self::field('scheduled_lesson_id', 'Lesson', 'hidden', true, $lesson->lesson_id),
+            ], 'post', false, 'This publishes every attendance row for this lesson. They cannot be edited after that.'),
             self::bound(self::form('Edit draft', route('teacher.attendance.store'), 'Save draft', [
-                self::field('summary', 'Record', 'summary', false),
-                self::field('scheduled_lesson_id', 'Lesson', 'hidden'),
-                self::field('student_id', 'Student', 'hidden'),
+                self::field('record_id', 'Record', 'hidden'),
+                self::field('student', 'Student', 'static', false),
                 self::select('status', 'Status', $statuses),
                 self::field('classroom_arrival', 'Classroom arrival', 'datetime-local', false),
-            ]), 'draft_id', 'Edit draft'),
-            self::bound(self::form('Validate and finalize', route('teacher.attendance.validate'), 'Validate', [
-                self::field('summary', 'Record', 'summary', false),
-                self::field('record_id', 'Record', 'hidden'),
-            ], 'post', false, 'Validation makes this the official lesson attendance.'), 'draft_id', 'Validate'),
-            self::bound(self::form('Correction', route('teacher.attendance.correct'), 'Save correction', [
-                self::field('summary', 'Record', 'summary', false),
-                self::field('record_id', 'Record', 'hidden'),
-                self::select('revised_status', 'Revised status', $statuses),
-                self::field('reason', 'Reason'),
-            ], 'post', false, 'The official status stays unchanged until this correction is validated.'), 'finalized_id', 'Correct'),
-            self::bound(self::form('Validate the correction', route('teacher.attendance.apply'), 'Validate again', [
-                self::field('summary', 'Record', 'summary', false),
-                self::field('record_id', 'Record', 'hidden'),
-                self::field('classroom_arrival', 'Classroom arrival', 'datetime-local', false),
-            ], 'post', false, 'Present cannot be after the saved lesson start. Late must be strictly after it.'), 'pending_id', 'Apply correction'),
+            ], 'post', false, 'The student comes from this row.'), 'draft_id', 'Edit draft'),
         ];
     }
 
     private static function teacherLearning(): array
     {
         $ids = self::assignmentIds();
-        $assignments = TeachingAssignment::query()->with(['subject', 'schoolClass'])->whereIn('assignment_id', $ids)->get()
+        $classes = TeachingAssignment::query()->with(['subject', 'schoolClass'])->whereIn('assignment_id', $ids)->get()
             ->mapWithKeys(fn (TeachingAssignment $row) => [$row->assignment_id => $row->schoolClass->class_name.' · '.$row->subject->name]);
-        $lessons = LessonContent::query()->whereIn('teaching_assignment_id', $ids)->pluck('title', 'content_id');
-        $resources = DigitalResource::query()->where('status', 'published')->pluck('title', 'resource_id');
-        $submissions = StudentSubmission::query()->with(['student.profile.person', 'assignment'])
-            ->whereHas('assignment', fn ($query) => $query->whereIn('teaching_assignment_id', $ids))
-            ->get()->mapWithKeys(fn (StudentSubmission $row) => [$row->submission_id => $row->student->profile->person->preferred_name.' · '.$row->assignment->title]);
-
-        return [
-            self::form('Lesson', route('teacher.lessons.store'), 'Save lesson', [
-                self::select('teaching_assignment_id', 'Class and subject', $assignments),
+        $resources = DigitalResource::query()->where('status', 'published')->orderBy('title')->pluck('title', 'resource_id');
+        $forms = [
+            self::form('Add lesson', route('teacher.lessons.store'), 'Save lesson', [
+                self::select('teaching_assignment_id', 'Class and subject', $classes),
                 self::field('title', 'Title'),
-                self::field('published', 'Publish to the class', 'checkbox', false),
+                self::select('resource_id', 'Resource', $resources, false),
             ]),
-            self::bound(self::form('Link a library resource', route('teacher.lessons.link'), 'Link', [
-                self::select('content_id', 'Lesson', $lessons),
-                self::select('resource_id', 'Published resource', $resources),
-            ]), 'content_id', 'Link'),
-            self::form('Assignment', route('teacher.assignments.store'), 'Save assignment', [
-                self::select('teaching_assignment_id', 'Class and subject', $assignments),
+            self::form('Add assignment', route('teacher.assignments.store'), 'Save assignment', [
+                self::select('teaching_assignment_id', 'Class and subject', $classes),
                 self::field('title', 'Title'),
                 self::field('deadline', 'Deadline', 'datetime-local'),
-                self::field('published', 'Publish to the class', 'checkbox', false),
+                self::select('resource_id', 'Resource', $resources, false),
             ]),
+        ];
+        if (LessonContent::query()->whereIn('teaching_assignment_id', $ids)->where('published', 0)->exists()) {
+            $forms[] = self::bound(self::form('Publish lesson', route('teacher.lessons.publish'), 'Publish', [
+                self::field('content_id', 'Lesson', 'hidden'),
+            ], 'post', false, 'Students can open a published lesson.'), 'draft_content_id', 'Publish');
+        }
+        if (self::activityCanLink('lesson_content', 'lesson_resource', 'content_id', $ids)) {
+            $forms[] = self::bound(self::form('Link a library resource', route('teacher.lessons.link'), 'Link', [
+                self::field('content_id', 'Lesson', 'hidden'),
+                self::select('resource_id', 'Resource', [], true, 'available_resources'),
+            ]), 'link_content_id', 'Link');
+        }
+        if (Assignment::query()->whereIn('teaching_assignment_id', $ids)->where('published', 0)->exists()) {
+            $forms[] = self::bound(self::form('Publish assignment', route('teacher.assignments.publish'), 'Publish', [
+                self::field('assignment_id', 'Assignment', 'hidden'),
+            ], 'post', false, 'Students can open a published assignment and submit homework.'), 'draft_assignment_id', 'Publish');
+        }
+        if (self::activityCanLink('assignment', 'assignment_resource', 'assignment_id', $ids)) {
+            $forms[] = self::bound(self::form('Link an assignment resource', route('teacher.assignments.link'), 'Link', [
+                self::field('assignment_id', 'Assignment', 'hidden'),
+                self::select('resource_id', 'Resource', [], true, 'available_resources'),
+            ]), 'link_assignment_id', 'Link');
+        }
+
+        return $forms;
+    }
+
+    private static function activityCanLink(string $activity, string $pivot, string $key, $ids): bool
+    {
+        return DB::table($activity)
+            ->whereIn($activity.'.teaching_assignment_id', $ids)
+            ->whereExists(function ($query) use ($activity, $pivot, $key) {
+                $query->selectRaw('1')
+                    ->from('digital_resource')
+                    ->where('digital_resource.status', 'published')
+                    ->whereNotExists(function ($linked) use ($activity, $pivot, $key) {
+                        $linked->selectRaw('1')
+                            ->from($pivot)
+                            ->whereColumn($pivot.'.resource_id', 'digital_resource.resource_id')
+                            ->whereColumn($pivot.'.'.$key, $activity.'.'.$key);
+                    });
+            })
+            ->exists();
+    }
+
+    private static function teacherAssignment(Assignment $assignment): array
+    {
+        if (! StudentSubmission::query()->where('assignment_id', $assignment->assignment_id)->exists()) {
+            return [];
+        }
+
+        return [
             self::bound(self::form('Release feedback', route('teacher.feedback'), 'Release feedback', [
-                self::select('submission_id', 'Submission', $submissions),
+                self::field('submission_id', 'Submission', 'hidden'),
+                self::field('student', 'Student', 'static', false),
                 self::field('feedback', 'Feedback', 'textarea'),
-            ]), 'submission_id', 'Feedback'),
+            ], 'post', false, 'The student comes from this row.'), 'submission_id', 'Feedback'),
         ];
     }
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AcademicYear;
 use App\Models\Account;
+use App\Models\Assignment;
 use App\Models\Student;
 use App\Models\Announcement;
 use App\School\AttendanceDay;
@@ -459,7 +460,7 @@ class SchoolController extends Controller
             $row->matching_outcome,
         ]);
 
-        return $this->table('Administrative Staff', 'School entry', 'School entry is preliminary and does not set lesson attendance.', ['Student', 'Time', 'Source', 'Outcome'], $rows, $clearance ? 'Fingerprint adapter is cleared.' : 'Fingerprint adapter is unavailable. Manual entry is available.');
+        return $this->table('Administrative Staff', 'School entry', 'A school entry marks the student present for the lesson at that date and time.', ['Student', 'Time', 'Source', 'Outcome'], $rows, $clearance ? 'Fingerprint adapter is cleared.' : 'Fingerprint adapter is unavailable. Manual entry is available.');
     }
 
     public function results(): View
@@ -532,60 +533,93 @@ class SchoolController extends Controller
 
     public function teacherGrades(): View
     {
-        $ids = $this->assignmentIds();
-        $rows = Grade::query()->with(['student.profile.person', 'assessment', 'release'])
-            ->whereHas('assessment', fn ($query) => $query->whereIn('teaching_assignment_id', $ids))
-            ->get()->map(fn (Grade $row) => $this->line([
-                $row->assessment->name,
+        $rows = Assessment::query()
+            ->with(['assignment.subject', 'assignment.schoolClass'])
+            ->whereIn('teaching_assignment_id', $this->assignmentIds())
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Assessment $row) => $this->line([
+                $row->name,
+                $row->assignment->schoolClass->class_name.' · '.$row->assignment->subject->name,
+                $this->assessmentType($row->assessment_type),
+            ], [], [
+                ['label' => 'Show grades', 'url' => route('teacher.grades.show', $row)],
+            ]));
+
+        return $this->table('Teacher', 'Assessments and grades', 'Open an assessment to add a student or edit a grade.', ['Assessment', 'Class and subject', 'Type'], $rows, 'Grades use the 0–20 scale. Results are released by administrative staff. The teacher cannot release them.');
+    }
+
+    public function teacherAssessment(Assessment $assessment): View
+    {
+        abort_unless($this->assignmentIds()->contains($assessment->teaching_assignment_id), 403, 'A teacher can record grades only for an assigned class.');
+        $assessment->loadMissing('assignment.subject', 'assignment.schoolClass');
+
+        $rows = Grade::query()
+            ->select('grade.*')
+            ->join('user_profile', 'user_profile.profile_id', '=', 'grade.student_id')
+            ->join('person', 'person.person_id', '=', 'user_profile.person_id')
+            ->with(['student.profile.person', 'release'])
+            ->where('grade.assessment_id', $assessment->assessment_id)
+            ->orderBy('person.preferred_name')
+            ->get()
+            ->map(fn (Grade $row) => $this->line([
                 $row->student->profile->person->preferred_name,
                 $row->value,
                 $row->release?->status === 'released' ? 'Released' : 'Draft',
             ], [
+                'grade_id' => $row->grade_id,
                 'assessment_id' => $row->assessment_id,
                 'student_id' => $row->student_id,
+                'student' => $row->student->profile->person->preferred_name,
                 'value' => $row->value,
             ]));
 
-        $notes = ['Grades use the 0–20 scale. Results are released by administrative staff. The teacher cannot release them.'];
-        foreach ($this->assignmentIds() as $assignmentId) {
-            $assignment = TeachingAssignment::query()->find($assignmentId);
-            if ($assignment === null) {
-                continue;
-            }
-            $studentIds = Enrollment::query()->where('class_id', $assignment->class_id)->where('status', 'active')->pluck('student_id');
-            foreach ($studentIds as $studentId) {
-                $average = Averages::forStudent($studentId, false);
-                $notes[] = $average['note'];
-                break 2;
-            }
-        }
+        $lead = $assessment->assignment->schoolClass->class_name.' · '.$assessment->assignment->subject->name.' · '.$this->assessmentType($assessment->assessment_type);
 
-        return $this->table('Teacher', 'Assessments and grades', 'Save a grade as a draft. Administrative staff verify and release it.', ['Assessment', 'Student', 'Grade / 20', 'State'], $rows, $notes[0]);
+        return $this->table('Teacher', $assessment->name, $lead, ['Student', 'Grade / 20', 'State'], $rows, 'Grades use the 0–20 scale. Results are released by administrative staff. The teacher cannot release them.');
     }
 
     public function teacherAttendance(): View
     {
-        $ids = $this->assignmentIds();
-        $rows = AttendanceRecord::query()->with(['student.profile.person', 'lesson.assignment.subject', 'lesson.assignment.schoolClass', 'corrections'])
-            ->whereHas('lesson', fn ($query) => $query->whereIn('assignment_id', $ids))
-            ->orderBy('lesson_start_snapshot')
-            ->get()->map(function (AttendanceRecord $row) {
-                $arrival = $row->classroom_arrival ? str_replace(' ', 'T', substr((string) $row->classroom_arrival, 0, 16)) : null;
-                $lesson = $row->lesson;
-                $lessonLabel = substr((string) $lesson->starts_at, 0, 16).' · '.$lesson->assignment->subject->name.' · '.$lesson->assignment->schoolClass->class_name;
+        $rows = ScheduledLesson::query()
+            ->with(['assignment.subject', 'assignment.schoolClass'])
+            ->whereIn('assignment_id', $this->assignmentIds())
+            ->orderBy('starts_at')
+            ->get()
+            ->map(fn (ScheduledLesson $row) => $this->line([
+                substr((string) $row->starts_at, 0, 16),
+                $row->assignment->schoolClass->class_name.' · '.$row->assignment->subject->name,
+                $row->published ? 'Published' : 'Draft',
+            ], [], [
+                ['label' => 'Show attendances', 'url' => route('teacher.attendance.show', $row)],
+            ]));
+
+        return $this->table('Teacher', 'Lesson attendance', 'Open a lesson to record attendance for its students.', ['When', 'Class and subject', 'State'], $rows, 'Change a draft, then validate and publish the whole lesson. Published attendance cannot be edited.');
+    }
+
+    public function teacherLessonAttendance(ScheduledLesson $lesson): View
+    {
+        abort_unless($this->assignmentIds()->contains($lesson->assignment_id), 403, 'A teacher can record grades only for an assigned class.');
+        $lesson->loadMissing('assignment.subject', 'assignment.schoolClass');
+
+        $rows = AttendanceRecord::query()
+            ->select('attendance_record.*')
+            ->join('user_profile', 'user_profile.profile_id', '=', 'attendance_record.student_id')
+            ->join('person', 'person.person_id', '=', 'user_profile.person_id')
+            ->with(['student.profile.person', 'corrections'])
+            ->where('attendance_record.scheduled_lesson_id', $lesson->lesson_id)
+            ->orderBy('person.preferred_name')
+            ->get()
+            ->map(function (AttendanceRecord $row) {
                 $latest = $row->corrections->sortByDesc('changed_at')->first();
                 $pending = $latest !== null && ($row->finalized_at === null || strtotime((string) $latest->changed_at) > strtotime((string) $row->finalized_at));
                 $bind = [
                     'record_id' => $row->record_id,
-                    'scheduled_lesson_id' => $row->scheduled_lesson_id,
-                    'student_id' => $row->student_id,
+                    'student' => $row->student->profile->person->preferred_name,
                     'status' => $row->status,
-                    'summary_student' => $row->student->profile->person->preferred_name,
-                    'summary_lesson' => $lesson->assignment->subject->name.' · '.$lesson->assignment->schoolClass->class_name,
-                    'summary_when' => substr((string) $lesson->starts_at, 0, 16),
-                    'summary_status' => __(ucfirst($row->status)),
-                    'summary_proposed' => $pending ? __(ucfirst($latest->revised_status)) : null,
-                    'classroom_arrival' => $arrival,
+                    'current_status' => ucfirst($row->status),
+                    'classroom_arrival' => $row->classroom_arrival ? str_replace(' ', 'T', substr((string) $row->classroom_arrival, 0, 16)) : null,
+                    'proposed' => $pending ? ucfirst($latest->revised_status) : null,
                 ];
                 if ($row->validation_state !== 'finalized') {
                     $bind['draft_id'] = $row->record_id;
@@ -598,39 +632,110 @@ class SchoolController extends Controller
 
                 return $this->line([
                     $row->student->profile->person->preferred_name,
-                    $lessonLabel,
-                    $row->classroom_arrival ? substr((string) $row->classroom_arrival, 0, 19) : '—',
+                    $row->classroom_arrival ? substr((string) $row->classroom_arrival, 0, 16) : '—',
                     ucfirst($row->status),
                     ucfirst($row->validation_state),
                     $pending ? 'Proposed '.ucfirst($latest->revised_status) : '—',
                 ], $bind);
             });
 
-        return $this->table('Teacher', 'Lesson attendance', 'Save a draft, then validate it. A finalized record stays as it is until a correction is validated again.', ['Student', 'Lesson', 'Classroom arrival', 'Status', 'State', 'Open correction'], $rows);
+        $lead = substr((string) $lesson->starts_at, 0, 16).' · '.$lesson->assignment->schoolClass->class_name.' · '.$lesson->assignment->subject->name;
+
+        return $this->table('Teacher', 'Lesson attendance', $lead, ['Student', 'Classroom arrival', 'Status', 'State', 'Open correction'], $rows, 'Change a draft, then validate and publish the whole lesson. Published attendance cannot be edited.');
     }
 
     public function teacherLearning(): View
     {
         $ids = $this->assignmentIds();
-        $lessons = LessonContent::query()->whereIn('teaching_assignment_id', $ids)->get()->map(fn (LessonContent $row) => $this->line([
-            $row->title, 'Lesson', $row->published ? 'Published' : 'Draft',
-        ], ['content_id' => $row->content_id]));
-        $assignments = \App\Models\Assignment::query()->whereIn('teaching_assignment_id', $ids)->get()->map(fn ($row) => [
-            $row->title, 'Assignment', $row->published ? 'Published' : 'Draft',
-        ]);
-        $submissions = StudentSubmission::query()->with(['student.profile.person', 'assignment'])
-            ->whereHas('assignment', fn ($query) => $query->whereIn('teaching_assignment_id', $ids))
-            ->get()->map(fn (StudentSubmission $row) => $this->line([
-                $row->student->profile->person->preferred_name,
-                $row->assignment->title,
-                $row->feedback ? 'Feedback released' : 'Submitted',
-            ], ['submission_id' => $row->submission_id]));
+        $resources = DigitalResource::query()->where('status', 'published')->orderBy('title')->pluck('title', 'resource_id');
+        $lessons = LessonContent::query()
+            ->with(['teachingAssignment.schoolClass', 'teachingAssignment.subject'])
+            ->whereIn('teaching_assignment_id', $ids)
+            ->orderBy('title')
+            ->get();
+        $assignments = Assignment::query()
+            ->with(['teachingAssignment.schoolClass', 'teachingAssignment.subject'])
+            ->whereIn('teaching_assignment_id', $ids)
+            ->orderBy('title')
+            ->get();
+        $lessonLinks = $lessons->isEmpty() ? collect() : DB::table('lesson_resource')
+            ->whereIn('content_id', $lessons->pluck('content_id'))
+            ->get(['content_id', 'resource_id'])
+            ->groupBy('content_id');
+        $assignmentLinks = $assignments->isEmpty() ? collect() : DB::table('assignment_resource')
+            ->whereIn('assignment_id', $assignments->pluck('assignment_id'))
+            ->get(['assignment_id', 'resource_id'])
+            ->groupBy('assignment_id');
 
-        return $this->table('Teacher', 'E-learning and assignments', 'Students see published activities only.', ['Activity', 'Type', 'Status'], $lessons->concat($assignments), null, [[
-            'title' => 'Submissions',
-            'headers' => ['Student', 'Assignment', 'Feedback'],
-            'rows' => $submissions,
-        ]]);
+        return $this->table('Teacher', 'E-learning and assignments', 'Students see published activities only.', [], [], null, [
+            [
+                'title' => 'Lessons',
+                'headers' => ['Lesson', 'Class and subject', 'Status'],
+                'rows' => $lessons->map(fn (LessonContent $row) => $this->activityLine(
+                    $row->title,
+                    $row->teachingAssignment->schoolClass->class_name.' · '.$row->teachingAssignment->subject->name,
+                    (bool) $row->published,
+                    'content_id',
+                    $row->content_id,
+                    'draft_content_id',
+                    'link_content_id',
+                    $resources,
+                    $lessonLinks->get($row->content_id, collect())->pluck('resource_id'),
+                )),
+            ],
+            [
+                'title' => 'Assignments',
+                'headers' => ['Assignment', 'Class and subject', 'Deadline', 'Status'],
+                'rows' => $assignments->map(function (Assignment $row) use ($resources, $assignmentLinks) {
+                    $line = $this->activityLine(
+                        $row->title,
+                        $row->teachingAssignment->schoolClass->class_name.' · '.$row->teachingAssignment->subject->name,
+                        (bool) $row->published,
+                        'assignment_id',
+                        $row->assignment_id,
+                        'draft_assignment_id',
+                        'link_assignment_id',
+                        $resources,
+                        $assignmentLinks->get($row->assignment_id, collect())->pluck('resource_id'),
+                        substr((string) $row->deadline, 0, 16),
+                    );
+                    $line['links'] = [[
+                        'label' => 'Show submissions',
+                        'url' => route('teacher.learning.show', $row),
+                    ]];
+
+                    return $line;
+                }),
+            ],
+        ]);
+    }
+
+    public function teacherAssignment(Assignment $assignment): View
+    {
+        abort_unless($this->assignmentIds()->contains($assignment->teaching_assignment_id), 403, 'A teacher can open learning only for an assigned class.');
+        $assignment->loadMissing('teachingAssignment.subject', 'teachingAssignment.schoolClass');
+
+        $rows = StudentSubmission::query()
+            ->select('student_submission.*')
+            ->join('user_profile', 'user_profile.profile_id', '=', 'student_submission.student_id')
+            ->join('person', 'person.person_id', '=', 'user_profile.person_id')
+            ->with('student.profile.person')
+            ->where('student_submission.assignment_id', $assignment->assignment_id)
+            ->orderBy('person.preferred_name')
+            ->get()
+            ->map(fn (StudentSubmission $row) => $this->line([
+                $row->student->profile->person->preferred_name,
+                substr((string) $row->submitted_at, 0, 16),
+                $row->feedback ? 'Feedback released' : 'Submitted',
+            ], [
+                'submission_id' => $row->submission_id,
+                'student' => $row->student->profile->person->preferred_name,
+                'feedback' => $row->feedback,
+            ]));
+
+        $lead = $assignment->teachingAssignment->schoolClass->class_name.' · '.$assignment->teachingAssignment->subject->name.' · '.substr((string) $assignment->deadline, 0, 16);
+
+        return $this->table('Teacher', $assignment->title, $lead, ['Student', 'Submitted', 'Feedback'], $rows, 'Release feedback from the submission row.');
     }
 
     public function teacherQuizzes(): View
@@ -661,7 +766,7 @@ class SchoolController extends Controller
 
     public function teacherLibrary(): View
     {
-        return $this->libraryTable('Teacher');
+        return $this->libraryTable('Teacher', true);
     }
 
     public function student(): View
@@ -920,7 +1025,7 @@ class SchoolController extends Controller
         $rows = DigitalResource::query()->with('categories')->orderBy('title')
             ->when(request('q'), fn ($query, $search) => $query->where('title', 'like', '%'.$search.'%'))
             ->get()->map(fn (DigitalResource $row) => $this->line([
-            ['label' => $row->title, 'url' => route('library.open', $row)],
+            ['label' => $row->title, 'url' => route('library.open', $row), 'target' => '_blank'],
             $row->categories->pluck('name')->join(', ') ?: '—',
             ucfirst($row->status),
         ], ['resource_id' => $row->resource_id]));
@@ -935,7 +1040,7 @@ class SchoolController extends Controller
             ['Availability '.config('sms.availability_target').', recovery point '.config('sms.recovery_point').', recovery time '.config('sms.recovery_time'), 'Target recorded, not measured'],
             ['Live fingerprint capture', config('sms.fingerprint_authorized') ? 'Authorized' : 'Off until legal authorization, privacy safeguards, and consent are recorded'],
             ['Official coefficients, payroll, and retention', (config('sms.official_coefficients') && config('sms.official_payroll') && config('sms.official_retention')) ? 'Loaded' : 'Sample tables are not accepted as school policy'],
-            ['AI provider', config('sms.ai_provider') ? 'Connected' : 'Not connected. Manual quizzes still work'],
+            ['AI provider', (config('sms.ai_provider') && config('sms.ai_key')) ? 'Connected' : 'Not connected. Manual quizzes still work'],
         ]));
     }
 
@@ -1044,7 +1149,7 @@ class SchoolController extends Controller
         }
         $rows = $query->get()->map(fn (DigitalResource $row) => [
             ($publishedOnly || $row->status === 'published' || $role === 'Digital Library Manager')
-                ? ['label' => $row->title, 'url' => route('library.open', $row)]
+                ? ['label' => $row->title, 'url' => route('library.open', $row), 'target' => '_blank']
                 : $row->title,
             $row->categories->pluck('name')->join(', ') ?: '—',
             $row->status === 'published' ? 'Available' : ucfirst($row->status),
@@ -1085,11 +1190,45 @@ class SchoolController extends Controller
         ]);
     }
 
-    private function line(array $cells, array $bind = []): array
+    private function activityLine(string $title, string $classSubject, bool $published, string $idKey, string $id, string $draftKey, string $linkKey, $resources, $linkedIds, ?string $deadline = null): array
+    {
+        $available = $resources->except(collect($linkedIds)->all());
+        $bind = [$idKey => $id];
+        if (! $published) {
+            $bind[$draftKey] = $id;
+        }
+        if ($available->isNotEmpty()) {
+            $bind[$linkKey] = $id;
+            $bind['available_resources'] = $available->all();
+        }
+        $cells = [$title, $classSubject];
+        if ($deadline !== null) {
+            $cells[] = $deadline;
+        }
+        $cells[] = $published ? 'Published' : 'Draft';
+
+        return $this->line($cells, $bind);
+    }
+
+    private function line(array $cells, array $bind = [], array $links = []): array
     {
         $bind = array_filter($bind, fn ($value) => $value !== null && $value !== '');
+        $row = ['cells' => array_values($cells), 'bind' => $bind];
+        if ($links !== []) {
+            $row['links'] = $links;
+        }
 
-        return ['cells' => array_values($cells), 'bind' => $bind];
+        return $row;
+    }
+
+    private function assessmentType(string $type): string
+    {
+        return match ($type) {
+            'exam' => 'Exam',
+            'test' => 'Test',
+            'continuous' => 'Continuous assessment',
+            default => $type,
+        };
     }
 
     private function table(string $role, string $title, string $lead, array $headers, $rows, ?string $note = null, array $sections = []): View

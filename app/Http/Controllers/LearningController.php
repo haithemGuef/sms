@@ -15,6 +15,7 @@ use App\Models\ResourceCategory;
 use App\Models\ResourceRightsCheck;
 use App\Models\StudentSubmission;
 use App\Models\TeachingAssignment;
+use App\School\AiQuiz;
 use App\School\Auditor;
 use App\School\Forms;
 use App\School\Save;
@@ -147,7 +148,18 @@ class LearningController extends Controller
         abort_unless($manager || $resource->status === 'published', 403);
         abort_unless(Storage::exists($resource->file_reference), 404);
 
-        return Storage::download($resource->file_reference, $resource->title);
+        return Storage::response($resource->file_reference, $this->browserName($resource));
+    }
+
+    private function browserName(DigitalResource $resource): string
+    {
+        $name = $resource->title;
+        $extension = pathinfo((string) $resource->file_reference, PATHINFO_EXTENSION);
+        if ($extension !== '' && ! str_ends_with(strtolower($name), '.'.strtolower($extension))) {
+            $name .= '.'.$extension;
+        }
+
+        return $name;
     }
 
     public function storeLessonContent(Request $request)
@@ -155,16 +167,21 @@ class LearningController extends Controller
         $data = $request->validate([
             'teaching_assignment_id' => ['required', 'exists:teaching_assignment,assignment_id'],
             'title' => ['required', 'string', 'max:255'],
-            'published' => ['nullable', 'boolean'],
+            'resource_id' => ['nullable', 'exists:digital_resource,resource_id'],
         ]);
         $this->ownAssignment($data['teaching_assignment_id']);
 
-        LessonContent::query()->create([
-            'content_id' => (string) Str::uuid(),
-            'teaching_assignment_id' => $data['teaching_assignment_id'],
-            'title' => $data['title'],
-            'published' => $request->boolean('published') ? 1 : 0,
-        ]);
+        Save::run(function () use ($data) {
+            $lesson = LessonContent::query()->create([
+                'content_id' => (string) Str::uuid(),
+                'teaching_assignment_id' => $data['teaching_assignment_id'],
+                'title' => $data['title'],
+                'published' => 0,
+            ]);
+            if (! empty($data['resource_id'])) {
+                $this->linkLessonResource($lesson, $data['resource_id']);
+            }
+        });
 
         return back()->with('status', 'Lesson saved.');
     }
@@ -178,17 +195,25 @@ class LearningController extends Controller
 
         $lesson = LessonContent::query()->findOrFail($data['content_id']);
         $this->ownAssignment($lesson->teaching_assignment_id);
-        $resource = DigitalResource::query()->findOrFail($data['resource_id']);
-        if ($resource->status !== 'published') {
-            throw ValidationException::withMessages(['form' => 'Only a published resource can be linked to a lesson.']);
-        }
-
-        DB::table('lesson_resource')->insertOrIgnore([
-            'content_id' => $lesson->content_id,
-            'resource_id' => $resource->resource_id,
-        ]);
+        Save::run(fn () => $this->linkLessonResource($lesson, $data['resource_id']));
 
         return back()->with('status', 'Resource linked to the lesson.');
+    }
+
+    public function publishLesson(Request $request)
+    {
+        $data = $request->validate([
+            'content_id' => ['required', 'exists:lesson_content,content_id'],
+        ]);
+
+        $lesson = LessonContent::query()->findOrFail($data['content_id']);
+        $this->ownAssignment($lesson->teaching_assignment_id);
+        if ($lesson->published) {
+            throw ValidationException::withMessages(['form' => 'This lesson is already published.']);
+        }
+        $lesson->update(['published' => 1]);
+
+        return back()->with('status', 'Lesson published.');
     }
 
     public function storeAssignment(Request $request)
@@ -197,19 +222,54 @@ class LearningController extends Controller
             'teaching_assignment_id' => ['required', 'exists:teaching_assignment,assignment_id'],
             'title' => ['required', 'string', 'max:255'],
             'deadline' => ['required', 'string'],
-            'published' => ['nullable', 'boolean'],
+            'resource_id' => ['nullable', 'exists:digital_resource,resource_id'],
         ]);
         $this->ownAssignment($data['teaching_assignment_id']);
 
-        Assignment::query()->create([
-            'assignment_id' => (string) Str::uuid(),
-            'teaching_assignment_id' => $data['teaching_assignment_id'],
-            'title' => $data['title'],
-            'deadline' => $this->stamp($data['deadline']),
-            'published' => $request->boolean('published') ? 1 : 0,
-        ]);
+        Save::run(function () use ($data) {
+            $assignment = Assignment::query()->create([
+                'assignment_id' => (string) Str::uuid(),
+                'teaching_assignment_id' => $data['teaching_assignment_id'],
+                'title' => $data['title'],
+                'deadline' => $this->stamp($data['deadline']),
+                'published' => 0,
+            ]);
+            if (! empty($data['resource_id'])) {
+                $this->linkAssignmentResourceRow($assignment, $data['resource_id']);
+            }
+        });
 
         return back()->with('status', 'Assignment saved.');
+    }
+
+    public function linkAssignmentResource(Request $request)
+    {
+        $data = $request->validate([
+            'assignment_id' => ['required', 'exists:assignment,assignment_id'],
+            'resource_id' => ['required', 'exists:digital_resource,resource_id'],
+        ]);
+
+        $assignment = Assignment::query()->findOrFail($data['assignment_id']);
+        $this->ownAssignment($assignment->teaching_assignment_id);
+        Save::run(fn () => $this->linkAssignmentResourceRow($assignment, $data['resource_id']));
+
+        return back()->with('status', 'Resource linked to the assignment.');
+    }
+
+    public function publishAssignment(Request $request)
+    {
+        $data = $request->validate([
+            'assignment_id' => ['required', 'exists:assignment,assignment_id'],
+        ]);
+
+        $assignment = Assignment::query()->findOrFail($data['assignment_id']);
+        $this->ownAssignment($assignment->teaching_assignment_id);
+        if ($assignment->published) {
+            throw ValidationException::withMessages(['form' => 'This assignment is already published.']);
+        }
+        $assignment->update(['published' => 1]);
+
+        return back()->with('status', 'Assignment published.');
     }
 
     public function saveFeedback(Request $request)
@@ -258,7 +318,37 @@ class LearningController extends Controller
         $this->ownAssignment($data['teaching_assignment_id']);
 
         if ($data['origin'] === 'ai_draft') {
-            return $this->rejectAi();
+            $assignment = TeachingAssignment::query()->with(['subject', 'schoolClass'])->findOrFail($data['teaching_assignment_id']);
+            $questions = AiQuiz::questions($data['title'], $assignment->subject->name, $assignment->schoolClass->class_name);
+
+            Save::run(function () use ($data, $questions) {
+                $quiz = Quiz::query()->create([
+                    'quiz_id' => (string) Str::uuid(),
+                    'teaching_assignment_id' => $data['teaching_assignment_id'],
+                    'title' => $data['title'],
+                    'origin' => 'ai_draft',
+                    'lifecycle_state' => 'unreviewed',
+                    'question_count' => 0,
+                ]);
+                foreach ($questions as $index => $question) {
+                    $row = QuizQuestion::query()->create([
+                        'question_id' => (string) Str::uuid(),
+                        'quiz_id' => $quiz->quiz_id,
+                        'question_no' => $index + 1,
+                        'prompt' => $question['prompt'],
+                    ]);
+                    foreach (['a' => $question['option_a'], 'b' => $question['option_b']] as $key => $label) {
+                        QuizOption::query()->create([
+                            'option_id' => (string) Str::uuid(),
+                            'question_id' => $row->question_id,
+                            'label' => $label,
+                            'is_correct' => $question['correct'] === $key ? 1 : 0,
+                        ]);
+                    }
+                }
+            });
+
+            return back()->with('status', 'AI quiz draft saved. Review it before publishing.');
         }
 
         Quiz::query()->create([
@@ -399,20 +489,43 @@ class LearningController extends Controller
         return back()->with('status', 'Quiz result released.');
     }
 
-    private function rejectAi(): mixed
+    private function linkLessonResource(LessonContent $lesson, string $resourceId): void
     {
-        if (! config('sms.ai_provider')) {
-            throw ValidationException::withMessages([
-                'form' => 'The AI provider is not connected. Create the quiz manually.',
-            ]);
+        $this->publishedResource($resourceId);
+        $taken = DB::table('lesson_resource')
+            ->where('content_id', $lesson->content_id)
+            ->where('resource_id', $resourceId)
+            ->exists();
+        if ($taken) {
+            throw ValidationException::withMessages(['form' => 'That resource is already linked to this lesson.']);
         }
+        DB::table('lesson_resource')->insert([
+            'content_id' => $lesson->content_id,
+            'resource_id' => $resourceId,
+        ]);
+    }
 
-        try {
-            throw new \RuntimeException('The AI provider contract is not connected.');
-        } catch (\Throwable) {
-            throw ValidationException::withMessages([
-                'form' => 'The AI call failed. Create the quiz manually. Nothing was stored.',
-            ]);
+    private function linkAssignmentResourceRow(Assignment $assignment, string $resourceId): void
+    {
+        $this->publishedResource($resourceId);
+        $taken = DB::table('assignment_resource')
+            ->where('assignment_id', $assignment->assignment_id)
+            ->where('resource_id', $resourceId)
+            ->exists();
+        if ($taken) {
+            throw ValidationException::withMessages(['form' => 'That resource is already linked to this assignment.']);
+        }
+        DB::table('assignment_resource')->insert([
+            'assignment_id' => $assignment->assignment_id,
+            'resource_id' => $resourceId,
+        ]);
+    }
+
+    private function publishedResource(string $resourceId): void
+    {
+        $published = DigitalResource::query()->where('resource_id', $resourceId)->where('status', 'published')->exists();
+        if (! $published) {
+            throw ValidationException::withMessages(['form' => 'Only a published resource can be linked.']);
         }
     }
 

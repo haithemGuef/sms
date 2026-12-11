@@ -129,8 +129,11 @@ Route::middleware('sms.auth')->group(function () {
         Route::get('/teacher', [SchoolController::class, 'teacher'])->name('teacher.home');
         Route::get('/teacher/timetable', [SchoolController::class, 'teacherTimetable'])->name('teacher.timetable');
         Route::get('/teacher/grades', [SchoolController::class, 'teacherGrades'])->name('teacher.grades');
+        Route::get('/teacher/grades/{assessment}', [SchoolController::class, 'teacherAssessment'])->name('teacher.grades.show');
         Route::get('/teacher/attendance', [SchoolController::class, 'teacherAttendance'])->name('teacher.attendance');
+        Route::get('/teacher/attendance/{lesson}', [SchoolController::class, 'teacherLessonAttendance'])->name('teacher.attendance.show');
         Route::get('/teacher/learning', [SchoolController::class, 'teacherLearning'])->name('teacher.learning');
+        Route::get('/teacher/learning/assignments/{assignment}', [SchoolController::class, 'teacherAssignment'])->name('teacher.learning.show');
         Route::get('/teacher/quizzes', [SchoolController::class, 'teacherQuizzes'])->name('teacher.quizzes');
         Route::get('/teacher/quizzes/{quiz}', [SchoolController::class, 'teacherQuiz'])->name('teacher.quiz');
         Route::get('/teacher/library', [SchoolController::class, 'teacherLibrary'])->name('teacher.library');
@@ -147,7 +150,10 @@ Route::middleware('sms.auth')->group(function () {
         });
         Route::post('/teacher/lessons', [LearningController::class, 'storeLessonContent'])->name('teacher.lessons.store');
         Route::post('/teacher/lessons/link', [LearningController::class, 'linkResource'])->name('teacher.lessons.link');
+        Route::post('/teacher/lessons/publish', [LearningController::class, 'publishLesson'])->name('teacher.lessons.publish');
         Route::post('/teacher/assignments', [LearningController::class, 'storeAssignment'])->name('teacher.assignments.store');
+        Route::post('/teacher/assignments/link', [LearningController::class, 'linkAssignmentResource'])->name('teacher.assignments.link');
+        Route::post('/teacher/assignments/publish', [LearningController::class, 'publishAssignment'])->name('teacher.assignments.publish');
         Route::post('/teacher/feedback', [LearningController::class, 'saveFeedback'])->name('teacher.feedback');
         Route::post('/teacher/quizzes', [LearningController::class, 'storeQuiz'])->name('teacher.quizzes.store');
         Route::post('/teacher/quizzes/{quiz}/questions', [LearningController::class, 'addQuestion'])->name('teacher.quiz.question');
